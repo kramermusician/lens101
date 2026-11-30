@@ -98,11 +98,11 @@
 <video id="pip" autoplay playsinline muted></video>
 <div id="caption"></div>
 <div id="hud">
-  <b>Languages</b> E English · F French · S Spanish · P Portuguese · I Italian · J Japanese · C Chinese · K Korean · T Thai · L next<br>
+  <b>Languages</b> E English · F French · S Spanish · O Portuguese · I Italian · J Japanese · C Chinese · K Korean · T Thai · L next<br>
   <b>R</b> record · <b>⌘,</b> settings · <b>G</b> target sentence · <b>X</b> explode · <b>⇧X</b> reset target · <b>⇧T</b> type text<br>
   <b>⇧C</b> caption · <b>V</b> camera · <b>⇧S</b> strings · <b>↑↓</b> text size (double tap = big jump) · <b>←→</b> text effect · <b>[ ]</b> silhouette threshold<br>
   <b>⇧P</b> save snapshot · <b>⇧F</b> fullscreen · <b>H</b> this help<br>
-  <b>⇧L</b> lyrics: paste a song, lines follow your voice · <b>Space / PgDn</b> next line · <b>PgUp</b> back · <b>Home</b> first line
+  <b>⇧L</b> lyrics: paste a song, lines follow your voice · <b>Space / PgDn</b> next line · <b>PgUp</b> back · <b>Home</b> first line · <b>P</b> puzzle · <b>B</b> line banner
 </div>
 <div id="lyLine"></div>
 <div id="lyrics">
@@ -119,7 +119,7 @@
   <div class="lyRow"><label for="lyCue">Cue word (optional, any mode)</label><input id="lyCue" type="text" autocomplete="off" placeholder="say this word to jump to the next line"></div>
   <div class="lyRow"><input type="checkbox" id="lyKaraoke"> <span>Light up words as they're sung</span></div>
   <small>Follow mode tracks the words it hears through the song, so a missed word doesn't stall it: the next line it hears pulls the screen forward.
-    Space, Page Down or → go to the next line, Page Up or ← go back, Home goes to line 1. A Bluetooth page-turner pedal sends these keys, so a guitarist can use a foot.</small>
+    Space or Page Down go to the next line, Page Up or Backspace go back, Home goes to line 1. ← → still change the text effect. A Bluetooth page-turner pedal set to Page Up / Page Down lets a guitarist turn lines with a foot.</small>
   <div class="lyBtns"><button id="lyStart">Start lyrics</button><button id="lyOff" class="ghost">Lyrics off</button></div>
 <div id="toast"></div>
 <button id="gear" title="Settings (⌘,)">⚙</button>
@@ -145,6 +145,7 @@
   <div class="row"><input type="checkbox" id="setCaption"> <span>Caption</span></div>
   <div class="row"><input type="checkbox" id="setPip"> <span>Camera preview</span></div>
   <div class="row"><input type="checkbox" id="setStrings"> <span>Fingertip strings</span></div>
+  <div class="row"><input type="checkbox" id="setBanner"> <span>Line banner (B): the whole lyric or target line, big, across the body</span></div>
   <label for="setBig">Big words <span id="bigVal"></span></label>
   <input type="range" id="setBig" min="0" max="40" step="1">
   <small>Share of the text drawn at 2x and 3x size. Readable words on top of tiny camera-color text.</small>
@@ -199,7 +200,7 @@ const LANG_NAMES = { "en-US": ["English", "English"], "fr-FR": ["Français", "Fr
   "pt-BR": ["Português", "Portuguese"], "it-IT": ["Italiano", "Italian"], "de-DE": ["Deutsch", "German"],
   "ru-RU": ["Русский", "Russian"], "ko-KR": ["한국어", "Korean"], "ja-JP": ["日本語", "Japanese"],
   "zh-CN": ["中文", "Chinese"], "ar-SA": ["العربية", "Arabic"], "th-TH": ["ไทย", "Thai"] };
-const LANG_KEYS = { e: "en-US", f: "fr-FR", s: "es-ES", p: "pt-BR", i: "it-IT", j: "ja-JP", c: "zh-CN", k: "ko-KR", t: "th-TH" };
+const LANG_KEYS = { e: "en-US", f: "fr-FR", s: "es-ES", o: "pt-BR", i: "it-IT", j: "ja-JP", c: "zh-CN", k: "ko-KR", t: "th-TH" };
 const TIPS = [4, 8, 12, 16, 20];
 const WIDE = /[ᄀ-ᇿ　-鿿가-힯＀-￯]/;   // full-width scripts
 const FRESH_MS = 1400;
@@ -636,7 +637,15 @@ async function openCamera(id) {
   video.srcObject?.getTracks().forEach(t => t.stop());
   video.srcObject = stream;
   lastVT = -1;
-  await new Promise(r => video.readyState >= 2 ? r() : (video.onloadeddata = r));
+  // Ask for playback outright instead of trusting autoplay: if the permission prompt or a slow camera outlasts the
+  // click's user activation, Chrome can hold autoplay back and the old wait here never ended (the camera only
+  // appeared after the next key press). Wait at most 4 s; kickMedia() retries on every frame and every key or click.
+  video.play().catch(() => {});
+  await Promise.race([
+    new Promise(r => video.readyState >= 2 ? r() : video.addEventListener("loadeddata", r, { once: true })),
+    new Promise(r => setTimeout(r, 4000)),
+  ]);
+  if (video.readyState < 2) status("Camera is slow to start: click anywhere or press any key");
 }
 
 function processFrame() {
@@ -760,7 +769,8 @@ function draw(t) {
     }
   }
 
-  if (bigShare > 0 && inside > 0) drawBigWords(t, inside, cw, ch, cols, rows, vw, vh, sc, ox, oy, LO);
+  const banner = bannerOn && !!target;                // the banner replaces the scattered big words
+  if (bigShare > 0 && inside > 0 && !banner) drawBigWords(t, inside, cw, ch, cols, rows, vw, vh, sc, ox, oy, LO);
   ctx.shadowBlur = 0;
   if (coverage < 0.01) {
     ctx.textAlign = "center"; ctx.textBaseline = "middle";
@@ -771,7 +781,9 @@ function draw(t) {
   }
 
   if (showStrings) drawStrings(t, vw, vh, sc, ox, oy, src);
+  if (banner) drawBanner(t, vw, vh, sc, ox, oy);
   endCapture();
+  if (pz) drawPuzzle(t);                          // after the strings, before the burned-in caption
   if (recorder && recCaption && showCaption) drawCaption();
 }
 
@@ -818,6 +830,143 @@ function drawCaption() {
   }
   ctx.shadowBlur = 0;
   setFont();
+}
+
+// ---------- line banner (B) ----------
+// With a fixed line on screen (lyrics or a G target), the whole line is drawn big, words in order, across the
+// body: horizontal, diagonal or vertical, picked at random for each new line. It rides the body's centre, leans
+// with its motion and drifts a little, but is always fitted and clamped so the full line stays on screen and
+// readable. The small silhouette text keeps moving underneath.
+const BN_KEY = "speech-silhouette-banner";
+let bannerOn = localStorage.getItem(BN_KEY) !== "off";
+const bn = { text: null, born: 0, kind: 0, ang: 0, offX: 0, offY: 0, phase: 0,
+  cx: 0, cy: 0, a: 0, body: null, vx: 0, seed: Math.random() * 1e9 | 0 };
+const bnFont = px => (typeof hand !== "undefined" && hand)
+  ? `${px}px KramerHand, "Apple SD Gothic Neo", "PingFang SC", sans-serif`
+  : `800 ${px}px -apple-system, "Helvetica Neue", "Apple SD Gothic Neo", "PingFang SC", "Hiragino Sans", Thonburi, sans-serif`;
+function bnHash(s) { let h = 2166136261; for (const c of s) h = Math.imul(h ^ c.codePointAt(0), 16777619); return h >>> 0; }
+function bnNewLine(text, now) {
+  const r = mulberry(bn.seed ^ bnHash(text) ^ (lyOn ? lyIdx * 7919 : 0));
+  const pick = r();
+  bn.kind = pick < 0.35 ? 0 : pick < 0.8 ? 1 : 2;   // horizontal, diagonal, vertical
+  const sgn = r() < 0.5 ? -1 : 1;
+  bn.ang = bn.kind === 0 ? sgn * (0.02 + r() * 0.06)
+    : bn.kind === 1 ? sgn * (0.32 + r() * 0.3)
+    : -Math.PI / 2 + (r() - 0.5) * 0.12;            // vertical reads bottom to top, like a book spine
+  bn.offX = (r() - 0.5) * 0.5; bn.offY = (r() - 0.5) * 0.45; bn.phase = r() * 6.28;
+  bn.text = text; bn.born = now;
+  bn.a = bn.ang;                                      // no swing-in from the last line's angle
+}
+// body centre and extent in screen px, sampled on a coarse grid
+function bnBody(vw, vh, sc, ox, oy) {
+  let n = 0, sx = 0, sy = 0, x0 = W, x1 = 0, y0 = H, y1 = 0;
+  for (let y = 8; y < H; y += 16) for (let x = 8; x < W; x += 16) {
+    if (maskAt(x, y, vw, vh, sc, ox, oy) <= HI) continue;
+    n++; sx += x; sy += y;
+    if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+  }
+  return n < 12 ? null : { x: sx / n, y: sy / n, w: x1 - x0, h: y1 - y0 };
+}
+// split the line into 1 to 3 rows (char ranges into text) and pick the size that reads biggest
+function bnLayout(text, len, cross, maxRows) {
+  const words = [...text.matchAll(/\S+/g)].map(m => [m.index, m.index + m[0].length]);
+  if (!words.length) return null;
+  ctx.font = bnFont(100);
+  const wpx = (a, b) => ctx.measureText(text.slice(a, b)).width / 100;   // width per px of font size
+  let best = null;
+  for (let rows = 1; rows <= Math.min(maxRows, words.length); rows++) {
+    // greedy balance: aim each row at total / rows
+    const total = wpx(words[0][0], words.at(-1)[1]), aim = total / rows, out = [];
+    let start = 0;
+    for (let r = 0; r < rows; r++) {
+      let end = start + 1;
+      if (r === rows - 1) end = words.length;
+      else while (end < words.length - (rows - r - 1) && wpx(words[start][0], words[end][1]) <= aim * 1.08) end++;
+      out.push([words[start][0], words[end - 1][1]]);
+      start = end;
+    }
+    const widest = Math.max(...out.map(([a, b]) => wpx(a, b)));
+    const fs = Math.min(len / widest, cross / (rows * 1.18), H * 0.15);
+    if (!best || fs > best.fs * 1.4) best = { fs, rows: out };    // one line reads best; a new row has to earn it
+  }
+  return best;
+}
+function drawBanner(t, vw, vh, sc, ox, oy) {
+  const text = shownText().trim();
+  if (!text) return;
+  if (text !== bn.text) bnNewLine(text, t);
+  // follow the body: centre plus this line's own offset, a slow drift, and a lean into sideways motion
+  const body = bnBody(vw, vh, sc, ox, oy);
+  if (body) {
+    if (bn.body) bn.vx = bn.vx * 0.85 + (body.x - bn.body.x) * 0.15;
+    bn.body = body;
+  }
+  const b = bn.body || { x: W / 2, y: H / 2, w: W * 0.4, h: H * 0.7 };
+  const tx = b.x + bn.offX * b.w + Math.sin(t / 2300 + bn.phase) * b.w * 0.06;
+  const ty = b.y + bn.offY * b.h + Math.cos(t / 2900 + bn.phase) * b.h * 0.05;
+  const lean = Math.max(-0.14, Math.min(0.14, bn.vx * 0.006));
+  const ta = bn.ang + lean + Math.sin(t / 1700 + bn.phase) * 0.025;
+  const fresh = t - bn.born < 60;
+  bn.cx = fresh ? tx : bn.cx + (tx - bn.cx) * 0.08;
+  bn.cy = fresh ? ty : bn.cy + (ty - bn.cy) * 0.08;
+  bn.a = bn.a + (ta - bn.a) * 0.1;
+  // fit: as long as the body is along this angle (but at least half the screen), never longer than the screen
+  const c = Math.abs(Math.cos(bn.a)), s = Math.abs(Math.sin(bn.a));
+  const screenLen = Math.min(c > 1e-3 ? W / c : 1e9, s > 1e-3 ? H / s : 1e9) * 0.9;
+  const bodyLen = c * b.w + s * b.h;
+  const len = Math.min(screenLen, Math.max(bodyLen * 1.15, W * 0.62));
+  const cross = Math.min(c > 1e-3 ? H / c : 1e9, s > 1e-3 ? W / s : 1e9) * 0.45;
+  const lay = bnLayout(text, len, cross, bn.kind === 2 ? 2 : 3);   // vertical: two columns at most
+  if (!lay) return;
+  const fs = lay.fs, lh = fs * 1.18;
+  ctx.font = bnFont(fs);
+  const rowW = lay.rows.map(([a, z]) => ctx.measureText(text.slice(a, z)).width);
+  const bw = Math.max(...rowW) + fs * 0.6, bh = lay.rows.length * lh + fs * 0.3;
+  // keep the whole rotated box on screen
+  const m = Math.min(W, H) * 0.03;
+  const bottom = showCaption && !(recorder && !recCaption) ? H * 0.8 : H;   // stay clear of the caption
+  // last guarantee: shrink the whole banner until the rotated box fits, so every word of the line is visible
+  const fit = Math.min(1, (W - 2 * m) / (c * bw + s * bh), (bottom - 2 * m) / (s * bw + c * bh));
+  const ex = (c * bw + s * bh) * fit / 2, ey = (s * bw + c * bh) * fit / 2;
+  const cx = Math.max(ex + m, Math.min(W - ex - m, bn.cx)), cy = Math.max(ey + m, Math.min(bottom - ey - m, bn.cy));
+  const k = Math.min(1, (t - bn.born) / 350), pop = (0.92 + 0.08 * pzEase(k)) * fit;
+  ctx.save();
+  ctx.translate(cx, cy); ctx.rotate(bn.a); ctx.scale(pop, pop);
+  ctx.globalAlpha = k;
+  const blur = ctx.shadowBlur; ctx.shadowBlur = 0;
+  // a soft dark plate behind each row so the line reads over the busy small text
+  ctx.fillStyle = "rgba(0,0,0,.62)";
+  lay.rows.forEach((_, r) => {
+    const w = rowW[r] + fs * 0.5, y = -bh / 2 + fs * 0.15 + r * lh;
+    ctx.beginPath(); ctx.roundRect(-w / 2, y - fs * 0.04, w, lh, fs * 0.22); ctx.fill();
+  });
+  ctx.textBaseline = "middle"; ctx.textAlign = "center";
+  ctx.lineJoin = "round"; ctx.lineWidth = fs * 0.1; ctx.strokeStyle = "rgba(0,0,0,.85)";
+  const fx = EFFECTS[effect];
+  lay.rows.forEach(([a, z], r) => {
+    let x = -rowW[r] / 2;
+    const y = -bh / 2 + fs * 0.15 + r * lh + lh / 2;
+    for (let i = a; i < z; i++) {
+      const g = text[i], w = ctx.measureText(g).width;
+      if (g !== " ") {
+        const st = styleAt(i, t);
+        const base = fx.cam || !fx.cell ? "#fff" : fx.cell(0, 0, 0, i, r, t);   // rainbow and neon carry over
+        ctx.globalAlpha = k * (st === "miss" ? 0.78 : 1);
+        ctx.fillStyle = st === "hit" ? COL.hit : st === "fresh" ? COL.fresh : base;
+        ctx.strokeText(g, x + w / 2, y);
+        ctx.fillText(g, x + w / 2, y);
+      }
+      x += w;
+    }
+  });
+  ctx.restore();
+  ctx.shadowBlur = blur;
+  setFont();
+}
+function setBanner(on) {
+  bannerOn = on;
+  try { localStorage.setItem(BN_KEY, on ? "on" : "off"); } catch {}
+  toast(on ? "Line banner on" : "Line banner off");
 }
 
 // ---------- big words ----------
@@ -949,6 +1098,73 @@ function curveText(p, q, src, startIdx, t, seed) {
   }
 }
 
+// ---------- puzzle (P) ----------
+// The finished frame is cut into a 4x4 sliding puzzle with one piece missing. Pieces keep sliding into the gap
+// (never straight back), so the live silhouette scrambles itself; P again slides every piece home.
+const PZ_N = 4, PZ_MOVE_MS = 380, PZ_REST_MS = 220, PZ_HOME_MS = 800, PZ_GAP = 3;
+const pzCvs = document.createElement("canvas"), pzCtx = pzCvs.getContext("2d");
+let pz = null;   // { at: slot of each piece, hole, hidden, anim, prevHole, next, homing }
+const pzEase = k => k * k * (3 - 2 * k);
+function puzzleToggle() {
+  const now = performance.now();
+  if (pz && !pz.homing) {
+    // freeze every piece where it is right now, then glide them all home
+    pz.from = pz.at.map((s, i) => pzPos(i, now));
+    pz.anim = null; pz.homing = now;
+    toast("Puzzle: back together");
+    return;
+  }
+  const n = PZ_N * PZ_N, hidden = Math.random() * n | 0;
+  pz = { at: [...Array(n).keys()], hole: hidden, hidden, anim: null, prevHole: -1, next: now + 500, homing: 0 };
+  toast("Puzzle mode (P to solve)");
+}
+function pzSlotXY(s) { return [s % PZ_N, s / PZ_N | 0]; }
+function pzPos(i, now) {   // piece i's position in slot units, mid-slide included
+  const [x, y] = pzSlotXY(pz.at[i]);
+  const a = pz.anim;
+  if (a && a.piece === i) {
+    const [fx, fy] = pzSlotXY(a.from), k = pzEase(Math.min(1, (now - a.t0) / PZ_MOVE_MS));
+    return [fx + (x - fx) * k, fy + (y - fy) * k];
+  }
+  return [x, y];
+}
+function pzStep(now) {
+  if (pz.homing) {
+    if (now - pz.homing >= PZ_HOME_MS) pz = null;
+    return;
+  }
+  if (pz.anim && now - pz.anim.t0 >= PZ_MOVE_MS) { pz.anim = null; pz.next = now + PZ_REST_MS; }
+  if (pz.anim || now < pz.next) return;
+  // slide a random neighbour of the hole into it, never undoing the last move
+  const [hx, hy] = pzSlotXY(pz.hole), opts = [];
+  for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+    const x = hx + dx, y = hy + dy, s = y * PZ_N + x;
+    if (x >= 0 && y >= 0 && x < PZ_N && y < PZ_N && s !== pz.prevHole) opts.push(s);
+  }
+  const from = opts[Math.random() * opts.length | 0], piece = pz.at.indexOf(from);
+  pz.at[piece] = pz.hole; pz.prevHole = pz.hole; pz.hole = from;
+  pz.anim = { piece, from, t0: now };
+}
+function drawPuzzle(now) {
+  pzStep(now);
+  if (!pz) return;
+  if (pzCvs.width !== cvs.width || pzCvs.height !== cvs.height) { pzCvs.width = cvs.width; pzCvs.height = cvs.height; }
+  pzCtx.drawImage(cvs, 0, 0);
+  ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W, H);
+  const dpr = devicePixelRatio || 1, tw = W / PZ_N, th = H / PZ_N;
+  const home = pz.homing ? pzEase(Math.min(1, (now - pz.homing) / PZ_HOME_MS)) : 0;
+  const gap = PZ_GAP * (1 - home);
+  for (let i = 0; i < pz.at.length; i++) {
+    const [sx, sy] = pzSlotXY(i);   // where the piece's picture comes from
+    let [x, y] = pz.homing ? pz.from[i] : pzPos(i, now);
+    if (pz.homing) { x += (sx - x) * home; y += (sy - y) * home; }
+    if (i === pz.hidden) { if (!pz.homing) continue; ctx.globalAlpha = home; }   // the missing piece fades back in
+    ctx.drawImage(pzCvs, sx * tw * dpr, sy * th * dpr, tw * dpr, th * dpr,
+      x * tw + gap / 2, y * th + gap / 2, tw - gap, th - gap);
+    ctx.globalAlpha = 1;
+  }
+}
+
 // ---------- explode (X) ----------
 // one frame of the normal drawing is captured letter by letter, then the letters fly, bounce and fly home
 const BOOM_MS = 3000, BACK_MS = 900, MAX_PARTS = 12000;
@@ -1043,7 +1259,20 @@ function explode() {
   boomPending = true;
 }
 
+// a camera stream that isn't playing (autoplay held back, tab woke from sleep) gets nudged, at most twice a second
+let lastKick = 0;
+function kickMedia(force) {
+  const now = performance.now();
+  if (!force && now - lastKick < 500) return;
+  lastKick = now;
+  if (video.srcObject && video.paused) video.play().catch(() => {});
+  if (audioCtx?.state === "suspended") audioCtx.resume().catch(() => {});
+}
+addEventListener("pointerdown", () => kickMedia(true), true);
+addEventListener("keydown", () => kickMedia(true), true);
+
 function loop(t) {
+  kickMedia();
   requestAnimationFrame(loop);
   const dt = (t - lastT) / 1000; lastT = t;
   crawl += dt * 5;                               // slow drift of the text through the body
@@ -1117,6 +1346,7 @@ function syncSettings() {
   $("#setCaption").checked = showCaption;
   $("#setPip").checked = video.style.display !== "none";
   $("#setStrings").checked = showStrings;
+  $("#setBanner").checked = bannerOn;
   $("#setSpeechFollows").checked = speechFollows;
   $("#setRecAudio").checked = recAudio;
   $("#setRecCaption").checked = recCaption;
@@ -1150,6 +1380,7 @@ $("#setHi").oninput = e => { HI = +e.target.value; $("#hiVal").textContent = HI;
 $("#setCaption").onchange = e => { showCaption = e.target.checked; updateCaption(); };
 $("#setPip").onchange = e => { video.style.display = e.target.checked ? "" : "none"; };
 $("#setStrings").onchange = e => { showStrings = e.target.checked; };
+$("#setBanner").onchange = e => setBanner(e.target.checked);
 $("#setSpeechFollows").onchange = e => { speechFollows = e.target.checked; savePrefs(); restartSpeech(); };
 $("#setRecAudio").onchange = e => { recAudio = e.target.checked; savePrefs(); };
 $("#setRecCaption").onchange = e => { recCaption = e.target.checked; savePrefs(); updateCaption(); };
@@ -1197,14 +1428,15 @@ addEventListener("keydown", e => {
   if (k === ",") { toggleSettings(); return; }
   if (e.shiftKey && k === "l") { e.preventDefault(); openLyrics(); return; }
   if (lyOn) {
-    // page-turner pedals send Page Down / Page Up or the arrow keys
-    if (e.key === " " || e.key === "PageDown" || e.key === "ArrowRight") { e.preventDefault(); lyGo(lyIdx + 1); return; }
-    if (e.key === "PageUp" || e.key === "ArrowLeft" || e.key === "Backspace") { e.preventDefault(); lyGo(lyIdx - 1); return; }
+    // page-turner pedals: set them to Page Down / Page Up; the arrows stay on text size and effect
+    if (e.key === " " || e.key === "PageDown") { e.preventDefault(); lyGo(lyIdx + 1); return; }
+    if (e.key === "PageUp" || e.key === "Backspace") { e.preventDefault(); lyGo(lyIdx - 1); return; }
     if (e.key === "Home") { e.preventDefault(); lyGo(0); toast("Line 1"); return; }
   }
   if (!e.shiftKey && LANG_KEYS[k]) { setLang(LANG_KEYS[k]); return; }
   if (k === "c") { showCaption = !showCaption; updateCaption(); }
   else if (k === "v") { video.style.display = video.style.display === "none" ? "" : "none"; }
+  else if (k === "b") setBanner(!bannerOn);
   else if (k === "s") { showStrings = !showStrings; toast(showStrings ? "Strings on" : "Strings off"); }
   else if (e.key === "ArrowUp" || e.key === "ArrowDown" || k === "+" || k === "=" || k === "-" || k === "_") {
     e.preventDefault();
@@ -1229,7 +1461,8 @@ addEventListener("keydown", e => {
   else if (k === "x" && !e.shiftKey) explode();
   else if (k === "x" && lyOn) { lyGo(0); toast("Back to line 1"); }
   else if (k === "x") { if (target) { setCurrent(""); setTarget(target); toast("Target reset, try again"); } }
-  else if (k === "p") snapshot();
+  else if (k === "p" && e.shiftKey) snapshot();
+  else if (k === "p") puzzleToggle();
   else if (k === "h") { const h = $("#hud"); h.style.opacity = h.style.opacity === "0" ? 1 : 0; }
   else if (k === "l") setLang(LANGS[(LANGS.indexOf(lang) + 1) % LANGS.length]);
 });
