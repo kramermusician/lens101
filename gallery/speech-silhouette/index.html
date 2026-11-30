@@ -146,7 +146,7 @@
   <div class="row"><input type="checkbox" id="setCaption"> <span>Caption</span></div>
   <div class="row"><input type="checkbox" id="setPip"> <span>Camera preview</span></div>
   <div class="row"><input type="checkbox" id="setStrings"> <span>Fingertip strings</span></div>
-  <div class="row"><input type="checkbox" id="setBanner"> <span>Line banner (B): the whole lyric or target line, big, across the body</span></div>
+  <div class="row"><input type="checkbox" id="setBanner"> <span>Line banner (B): the lyric or target line written bigger inside the body, in order</span></div>
   <label for="setBig">Big words <span id="bigVal"></span></label>
   <input type="range" id="setBig" min="0" max="40" step="1">
   <small>Share of the text drawn at 2x and 3x size. Readable words on top of tiny camera-color text.</small>
@@ -828,6 +828,7 @@ function draw(t) {
 
   const banner = bannerOn && !!target;                // the banner replaces the scattered big words
   if (bigShare > 0 && inside > 0 && !banner) drawBigWords(t, inside, cw, ch, cols, rows, vw, vh, sc, ox, oy, LO);
+  if (banner) drawBanner(t, cw, ch, vw, vh, sc, ox, oy, LO);   // part of the body, under the strings
   ctx.shadowBlur = 0;
   if (coverage < 0.01) {
     ctx.textAlign = "center"; ctx.textBaseline = "middle";
@@ -838,7 +839,6 @@ function draw(t) {
   }
 
   if (showStrings) drawStrings(t, vw, vh, sc, ox, oy, src);
-  if (banner) drawBanner(t, vw, vh, sc, ox, oy);
   endCapture();
   if (pz) drawPuzzle(t);                          // after the strings, before the burned-in caption
   if (recorder && recCaption && showCaption) drawCaption();
@@ -890,134 +890,125 @@ function drawCaption() {
 }
 
 // ---------- line banner (B) ----------
-// With a fixed line on screen (lyrics or a G target), the whole line is drawn big, words in order, across the
-// body: horizontal, diagonal or vertical, picked at random for each new line. It rides the body's centre, leans
-// with its motion and drifts a little, but is always fitted and clamped so the full line stays on screen and
-// readable. The small silhouette text keeps moving underneath.
+// With a fixed line on screen (lyrics or a G target), the whole line is written into the body itself, in reading
+// order and a size bigger than the fill: it flows left to right, top to bottom through runs of big cells that sit
+// fully inside the silhouette, words kept whole. Where it starts is picked at random for each line. The layout is
+// kept while every letter still sits on the body and reflows when one falls off, so the line moves with the
+// performer but never leaves the mask. If the body is too small for 2x, it steps down to 1.7x, 1.4x, 1.2x, 1x.
 const BN_KEY = "speech-silhouette-banner";
 let bannerOn = localStorage.getItem(BN_KEY) !== "off";
-const bn = { text: null, born: 0, kind: 0, ang: 0, offX: 0, offY: 0, phase: 0,
-  cx: 0, cy: 0, a: 0, body: null, vx: 0, seed: Math.random() * 1e9 | 0 };
-const bnFont = px => (typeof hand !== "undefined" && hand)
-  ? `${px}px KramerHand, "Apple SD Gothic Neo", "PingFang SC", sans-serif`
-  : `800 ${px}px -apple-system, "Helvetica Neue", "Apple SD Gothic Neo", "PingFang SC", "Hiragino Sans", Thonburi, sans-serif`;
+const LN_SCALES = [2, 1.7, 1.4, 1.2, 1];
+const LN_MONO = `Menlo, ui-monospace, "SF Mono", "Apple SD Gothic Neo", "PingFang SC", monospace`;
+const lnFont = px => `700 ${px}px ${LN_MONO}`;
+const ln = { text: null, born: 0, start: 0, nudge: 0, lay: null, tried: 0, seed: Math.random() * 1e9 | 0 };
 function bnHash(s) { let h = 2166136261; for (const c of s) h = Math.imul(h ^ c.codePointAt(0), 16777619); return h >>> 0; }
-function bnNewLine(text, now) {
-  const r = mulberry(bn.seed ^ bnHash(text) ^ (lyOn ? lyIdx * 7919 : 0));
-  const pick = r();
-  bn.kind = pick < 0.35 ? 0 : pick < 0.8 ? 1 : 2;   // horizontal, diagonal, vertical
-  const sgn = r() < 0.5 ? -1 : 1;
-  bn.ang = bn.kind === 0 ? sgn * (0.02 + r() * 0.06)
-    : bn.kind === 1 ? sgn * (0.32 + r() * 0.3)
-    : -Math.PI / 2 + (r() - 0.5) * 0.12;            // vertical reads bottom to top, like a book spine
-  bn.offX = (r() - 0.5) * 0.5; bn.offY = (r() - 0.5) * 0.45; bn.phase = r() * 6.28;
-  bn.text = text; bn.born = now;
-  bn.a = bn.ang;                                      // no swing-in from the last line's angle
+// a big cell is on the body when its middle is solidly inside and its corners at least at the edge
+function lnCellIn(x, y, w, h, vw, vh, sc, ox, oy, lo, hi) {
+  return maskAt(x + w / 2, y + h / 2, vw, vh, sc, ox, oy) >= hi &&
+    maskAt(x + 1, y + 1, vw, vh, sc, ox, oy) >= lo && maskAt(x + w - 1, y + 1, vw, vh, sc, ox, oy) >= lo &&
+    maskAt(x + 1, y + h - 1, vw, vh, sc, ox, oy) >= lo && maskAt(x + w - 1, y + h - 1, vw, vh, sc, ox, oy) >= lo;
 }
-// body centre and extent in screen px, sampled on a coarse grid
-function bnBody(vw, vh, sc, ox, oy) {
-  let n = 0, sx = 0, sy = 0, x0 = W, x1 = 0, y0 = H, y1 = 0;
-  for (let y = 8; y < H; y += 16) for (let x = 8; x < W; x += 16) {
-    if (maskAt(x, y, vw, vh, sc, ox, oy) <= HI) continue;
-    n++; sx += x; sy += y;
-    if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
-  }
-  return n < 12 ? null : { x: sx / n, y: sy / n, w: x1 - x0, h: y1 - y0 };
-}
-// split the line into 1 to 3 rows (char ranges into text) and pick the size that reads biggest
-function bnLayout(text, len, cross, maxRows) {
-  const words = [...text.matchAll(/\S+/g)].map(m => [m.index, m.index + m[0].length]);
-  if (!words.length) return null;
-  ctx.font = bnFont(100);
-  const wpx = (a, b) => ctx.measureText(text.slice(a, b)).width / 100;   // width per px of font size
-  let best = null;
-  for (let rows = 1; rows <= Math.min(maxRows, words.length); rows++) {
-    // greedy balance: aim each row at total / rows
-    const total = wpx(words[0][0], words.at(-1)[1]), aim = total / rows, out = [];
-    let start = 0;
-    for (let r = 0; r < rows; r++) {
-      let end = start + 1;
-      if (r === rows - 1) end = words.length;
-      else while (end < words.length - (rows - r - 1) && wpx(words[start][0], words[end][1]) <= aim * 1.08) end++;
-      out.push([words[start][0], words[end - 1][1]]);
-      start = end;
+// flow the line into the body at scale s; returns { s, bw, bh, glyphs: [{ g, i, x, y }] } or null if it won't fit
+function lnFlow(text, s, cw, ch, vw, vh, sc, ox, oy, LO) {
+  const bw = cw * s, bh = ch * s, cols = Math.floor(W / bw), rows = Math.floor(H / bh);
+  const runs = [];   // [row, firstCol, endCol] in reading order
+  let top = -1, bottom = -1;
+  for (let r = 0; r < rows; r++) {
+    let st = -1;
+    for (let c = 0; c <= cols; c++) {
+      const inside = c < cols && lnCellIn(c * bw, r * bh, bw, bh, vw, vh, sc, ox, oy, LO, HI);
+      if (inside && st < 0) st = c;
+      if (!inside && st >= 0) { runs.push([r, st, c]); st = -1; if (top < 0) top = r; bottom = r; }
     }
-    const widest = Math.max(...out.map(([a, b]) => wpx(a, b)));
-    const fs = Math.min(len / widest, cross / (rows * 1.18), H * 0.15);
-    if (!best || fs > best.fs * 1.4) best = { fs, rows: out };    // one line reads best; a new row has to earn it
   }
-  return best;
+  if (!runs.length) return null;
+  // words as glyph lists, each glyph remembering its index in the line (for karaoke colour)
+  const words = [];
+  for (const m of text.matchAll(/\S+/g)) {
+    const gl = []; let at = m.index;
+    for (const g of m[0]) { if (MARK.test(g) && gl.length) gl[gl.length - 1].g += g; else gl.push({ g, i: at }); at += g.length; }
+    words.push(gl);
+  }
+  const longest = Math.max(...runs.map(r => r[2] - r[1]));
+  // this line's random starting row, in the upper part of the body so the rest has room below
+  const startRow = top + Math.floor(ln.start * (bottom - top + 1) * 0.55);
+  const tryFrom = from => {
+    const out = [];
+    let k = runs.findIndex(r => r[0] >= from), cur = k >= 0 ? runs[k][1] : 0, first = true;
+    if (k < 0) return null;
+    for (const w of words) {
+      const need = w.length;
+      if (need > longest) {   // a word wider than any run: letter by letter across runs
+        for (const gl of w) {
+          while (k < runs.length && cur >= runs[k][2]) { k++; cur = k < runs.length ? runs[k][1] : 0; }
+          if (k >= runs.length) return null;
+          out.push({ ...gl, c: cur++, r: runs[k][0] });
+        }
+        cur++; continue;
+      }
+      // next run with room for the whole word (plus a space unless it starts the run)
+      while (k < runs.length) {
+        const gap = cur > runs[k][1] ? 1 : 0;
+        if (runs[k][2] - (cur + gap) >= need) { cur += gap; break; }
+        k++; cur = k < runs.length ? runs[k][1] : 0;
+      }
+      if (k >= runs.length) return null;
+      if (first) {   // the first word sits at a random spot in its run, so lines don't all start flush left
+        cur += Math.floor(ln.nudge * Math.max(0, runs[k][2] - cur - need) * 0.6);
+        first = false;
+      }
+      for (const gl of w) out.push({ ...gl, c: cur++, r: runs[k][0] });
+    }
+    return out;
+  };
+  const placed = tryFrom(startRow) || (startRow > top ? tryFrom(top) : null);
+  if (!placed) return null;
+  return { s, bw, bh, glyphs: placed.map(p => ({ g: p.g, i: p.i, x: p.c * bw, y: p.r * bh })) };
 }
-function drawBanner(t, vw, vh, sc, ox, oy) {
+// still on the body? a little looser than placing, so the line doesn't twitch at the edges
+function lnStill(lay, vw, vh, sc, ox, oy, LO) {
+  for (const p of lay.glyphs) if (maskAt(p.x + lay.bw / 2, p.y + lay.bh / 2, vw, vh, sc, ox, oy) < LO) return false;
+  return true;
+}
+function drawBanner(t, cw, ch, vw, vh, sc, ox, oy, LO) {
   const text = shownText().trim();
   if (!text) return;
-  if (text !== bn.text) bnNewLine(text, t);
-  // follow the body: centre plus this line's own offset, a slow drift, and a lean into sideways motion
-  const body = bnBody(vw, vh, sc, ox, oy);
-  if (body) {
-    if (bn.body) bn.vx = bn.vx * 0.85 + (body.x - bn.body.x) * 0.15;
-    bn.body = body;
+  if (text !== ln.text) {
+    const r = mulberry(ln.seed ^ bnHash(text) ^ (lyOn ? lyIdx * 7919 : 0));
+    ln.text = text; ln.born = t; ln.start = r(); ln.nudge = r(); ln.lay = null;
   }
-  const b = bn.body || { x: W / 2, y: H / 2, w: W * 0.4, h: H * 0.7 };
-  const tx = b.x + bn.offX * b.w + Math.sin(t / 2300 + bn.phase) * b.w * 0.06;
-  const ty = b.y + bn.offY * b.h + Math.cos(t / 2900 + bn.phase) * b.h * 0.05;
-  const lean = Math.max(-0.14, Math.min(0.14, bn.vx * 0.006));
-  const ta = bn.ang + lean + Math.sin(t / 1700 + bn.phase) * 0.025;
-  const fresh = t - bn.born < 60;
-  bn.cx = fresh ? tx : bn.cx + (tx - bn.cx) * 0.08;
-  bn.cy = fresh ? ty : bn.cy + (ty - bn.cy) * 0.08;
-  bn.a = bn.a + (ta - bn.a) * 0.1;
-  // fit: as long as the body is along this angle (but at least half the screen), never longer than the screen
-  const c = Math.abs(Math.cos(bn.a)), s = Math.abs(Math.sin(bn.a));
-  const screenLen = Math.min(c > 1e-3 ? W / c : 1e9, s > 1e-3 ? H / s : 1e9) * 0.9;
-  const bodyLen = c * b.w + s * b.h;
-  const len = Math.min(screenLen, Math.max(bodyLen * 1.15, W * 0.62));
-  const cross = Math.min(c > 1e-3 ? H / c : 1e9, s > 1e-3 ? W / s : 1e9) * 0.45;
-  const lay = bnLayout(text, len, cross, bn.kind === 2 ? 2 : 3);   // vertical: two columns at most
-  if (!lay) return;
-  const fs = lay.fs, lh = fs * 1.18;
-  ctx.font = bnFont(fs);
-  const rowW = lay.rows.map(([a, z]) => ctx.measureText(text.slice(a, z)).width);
-  const bw = Math.max(...rowW) + fs * 0.6, bh = lay.rows.length * lh + fs * 0.3;
-  // keep the whole rotated box on screen
-  const m = Math.min(W, H) * 0.03;
-  const bottom = showCaption && !(recorder && !recCaption) ? H * 0.8 : H;   // stay clear of the caption
-  // last guarantee: shrink the whole banner until the rotated box fits, so every word of the line is visible
-  const fit = Math.min(1, (W - 2 * m) / (c * bw + s * bh), (bottom - 2 * m) / (s * bw + c * bh));
-  const ex = (c * bw + s * bh) * fit / 2, ey = (s * bw + c * bh) * fit / 2;
-  const cx = Math.max(ex + m, Math.min(W - ex - m, bn.cx)), cy = Math.max(ey + m, Math.min(bottom - ey - m, bn.cy));
-  const k = Math.min(1, (t - bn.born) / 350), pop = (0.92 + 0.08 * pzEase(k)) * fit;
-  ctx.save();
-  ctx.translate(cx, cy); ctx.rotate(bn.a); ctx.scale(pop, pop);
-  ctx.globalAlpha = k;
-  const blur = ctx.shadowBlur; ctx.shadowBlur = 0;
-  // a soft dark plate behind each row so the line reads over the busy small text
-  ctx.fillStyle = "rgba(0,0,0,.62)";
-  lay.rows.forEach((_, r) => {
-    const w = rowW[r] + fs * 0.5, y = -bh / 2 + fs * 0.15 + r * lh;
-    ctx.beginPath(); ctx.roundRect(-w / 2, y - fs * 0.04, w, lh, fs * 0.22); ctx.fill();
-  });
-  ctx.textBaseline = "middle"; ctx.textAlign = "center";
-  ctx.lineJoin = "round"; ctx.lineWidth = fs * 0.1; ctx.strokeStyle = "rgba(0,0,0,.85)";
-  const fx = EFFECTS[effect];
-  lay.rows.forEach(([a, z], r) => {
-    let x = -rowW[r] / 2;
-    const y = -bh / 2 + fs * 0.15 + r * lh + lh / 2;
-    for (let i = a; i < z; i++) {
-      const g = text[i], w = ctx.measureText(g).width;
-      if (g !== " ") {
-        const st = styleAt(i, t);
-        const base = fx.cam || !fx.cell ? "#fff" : fx.cell(0, 0, 0, i, r, t);   // rainbow and neon carry over
-        ctx.globalAlpha = k * (st === "miss" ? 0.78 : 1);
-        ctx.fillStyle = st === "hit" ? COL.hit : st === "fresh" ? COL.fresh : base;
-        ctx.strokeText(g, x + w / 2, y);
-        ctx.fillText(g, x + w / 2, y);
-      }
-      x += w;
+  const cellKey = cw + "x" + ch;
+  const stale = !ln.lay || ln.lay.key !== cellKey || !lnStill(ln.lay, vw, vh, sc, ox, oy, LO);
+  const canGrow = ln.lay && ln.lay.s < LN_SCALES[0] && t - ln.tried > 600;
+  if (stale || canGrow) {
+    ln.tried = t;
+    let lay = null;
+    for (const s of LN_SCALES) {
+      if (!stale && s <= ln.lay.s) break;      // growing: only accept a bigger fit
+      if ((lay = lnFlow(text, s, cw, ch, vw, vh, sc, ox, oy, LO))) break;
     }
-  });
-  ctx.restore();
+    if (lay) { lay.key = cellKey; ln.lay = lay; }
+    else if (stale) ln.lay = null;             // body too small or out of frame: the caption still has the line
+  }
+  const lay = ln.lay;
+  if (!lay) return;
+  const fx = EFFECTS[effect], k = Math.min(1, (t - ln.born) / 300);
+  const blur = ctx.shadowBlur; ctx.shadowBlur = 0;
+  ctx.fillStyle = "#000";
+  for (const p of lay.glyphs) ctx.fillRect(p.x, p.y, lay.bw, lay.bh);   // clear the small text under each letter
   ctx.shadowBlur = blur;
+  ctx.font = lnFont(fontSize * lay.s);
+  ctx.textAlign = "center"; ctx.textBaseline = "top";
+  for (const p of lay.glyphs) {
+    const st = styleAt(p.i, t);
+    const cc = Math.floor((p.x + lay.bw / 2) / cw), rr = Math.floor((p.y + lay.bh / 2) / ch);
+    const [R, G, B] = fx.cam ? camAt(cc, rr) : [0, 0, 0];
+    const base = fx.cell ? fx.cell(R, G, B, cc, rr, t) : "#fff";
+    ctx.globalAlpha = k * (st === "miss" ? 0.72 : 1);
+    ctx.fillStyle = st === "hit" && !fx.cam ? COL.hit : st === "fresh" ? COL.fresh : base;
+    ctx.fillText(p.g, p.x + lay.bw / 2, p.y + lay.bh * 0.06);
+  }
+  ctx.globalAlpha = 1;
   setFont();
 }
 function setBanner(on) {
