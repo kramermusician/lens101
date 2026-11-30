@@ -72,6 +72,25 @@
     font:800 clamp(40px,8vw,120px) -apple-system, Helvetica, sans-serif; color:var(--hit); opacity:0;
     text-shadow:0 0 40px rgba(126,224,164,.6); transition:opacity .4s, transform .6s; transform:scale(.9); }
   #nailed.show { opacity:1; transform:scale(1); }
+  #lyrics { position:fixed; left:50%; top:50%; transform:translate(-50%,-50%); z-index:6; display:none;
+    flex-direction:column; gap:10px; width:min(680px,92vw); max-height:92vh; overflow-y:auto; box-sizing:border-box;
+    background:rgba(17,17,17,.97); padding:18px; border:1px solid #333; border-radius:12px;
+    font:14px -apple-system, Helvetica, sans-serif; color:#ddd; }
+  #lyrics h3 { margin:0; font-size:17px; display:flex; justify-content:space-between; align-items:baseline; }
+  #lyrics h3 span { font-size:12px; color:#666; font-weight:400; }
+  #lyrics textarea { height:38vh; min-height:160px; resize:vertical; padding:10px 12px; background:#000; color:#fff;
+    border:1px solid #555; border-radius:8px; font:15px/1.45 -apple-system, Helvetica, sans-serif; }
+  #lyrics .lyRow { display:flex; align-items:center; gap:10px; }
+  #lyrics .lyRow label { flex:0 0 210px; color:#999; font-size:13px; }
+  #lyrics .lyRow input[type=text], #lyrics .lyRow input[type=number] { flex:1; padding:7px 10px; background:#000; color:#fff;
+    border:1px solid #555; border-radius:8px; font:14px -apple-system, Helvetica, sans-serif; }
+  #lyrics .lyRow select { flex:1; font-size:14px; }
+  #lyrics small { color:#777; font-size:12px; line-height:1.45; }
+  #lyrics .lyBtns { display:flex; gap:10px; }
+  #lyrics .lyBtns button { flex:1; padding:10px; font-size:14px; }
+  #lyrics .lyBtns .ghost { background:#222; color:#ddd; border:1px solid #444; }
+  #lyLine { position:fixed; top:12px; left:50%; transform:translateX(-50%); font:600 13px -apple-system, Helvetica, sans-serif;
+    color:#888; display:none; pointer-events:none; }
 </style>
 </head>
 <body>
@@ -82,8 +101,26 @@
   <b>Languages</b> E English · F French · S Spanish · P Portuguese · I Italian · J Japanese · C Chinese · K Korean · T Thai · L next<br>
   <b>R</b> record · <b>⌘,</b> settings · <b>G</b> target sentence · <b>X</b> explode · <b>⇧X</b> reset target · <b>⇧T</b> type text<br>
   <b>⇧C</b> caption · <b>V</b> camera · <b>⇧S</b> strings · <b>↑↓</b> text size (double tap = big jump) · <b>←→</b> text effect · <b>[ ]</b> silhouette threshold<br>
-  <b>⇧P</b> save snapshot · <b>⇧F</b> fullscreen · <b>H</b> this help
+  <b>⇧P</b> save snapshot · <b>⇧F</b> fullscreen · <b>H</b> this help<br>
+  <b>⇧L</b> lyrics: paste a song, lines follow your voice · <b>Space / PgDn</b> next line · <b>PgUp</b> back · <b>Home</b> first line
 </div>
+<div id="lyLine"></div>
+<div id="lyrics">
+  <h3>Lyrics <span>⇧L or Esc to close · ⌘Enter to start</span></h3>
+  <textarea id="lyText" spellcheck="false" placeholder="Paste the lyrics here. Each line of text becomes one screen. Blank lines are skipped."></textarea>
+  <div class="lyRow"><label for="lyMode">Next line comes</label>
+    <select id="lyMode">
+      <option value="follow">when I sing it (follows my voice)</option>
+      <option value="timer">every few seconds</option>
+      <option value="manual">only on the cue word or a pedal</option>
+    </select></div>
+  <div class="lyRow"><label for="lySecs">Seconds per line (timer)</label><input id="lySecs" type="number" min="1" max="60" step="0.5"></div>
+  <div class="lyRow"><label for="lyHold">Wait after the last word (ms)</label><input id="lyHold" type="number" min="0" max="5000" step="100"></div>
+  <div class="lyRow"><label for="lyCue">Cue word (optional, any mode)</label><input id="lyCue" type="text" autocomplete="off" placeholder="say this word to jump to the next line"></div>
+  <div class="lyRow"><input type="checkbox" id="lyKaraoke"> <span>Light up words as they're sung</span></div>
+  <small>Follow mode tracks the words it hears through the song, so a missed word doesn't stall it: the next line it hears pulls the screen forward.
+    Space, Page Down or → go to the next line, Page Up or ← go back, Home goes to line 1. A Bluetooth page-turner pedal sends these keys, so a guitarist can use a foot.</small>
+  <div class="lyBtns"><button id="lyStart">Start lyrics</button><button id="lyOff" class="ghost">Lyrics off</button></div>
 <div id="toast"></div>
 <button id="gear" title="Settings (⌘,)">⚙</button>
 <div id="rec"><i></i><span>REC 0:00</span></div>
@@ -300,7 +337,7 @@ function setTarget(s) {
   setFont(); scoreTarget(); updateCaption();
 }
 function scoreTarget() {
-  if (!target) return;
+  if (!target || lyOn) return;   // in lyrics mode the follower lights the words
   const words = tokens(target), spoken = tokens(current + " " + interimPart);
   const pool = new Map();
   spoken.forEach(w => pool.set(w, (pool.get(w) || 0) + 1));
@@ -320,16 +357,149 @@ function updateCaption() {
     let html = "";
     for (let i = 0; i < target.length; i++) {
       const w = targetChars[i];
-      html += w < 0 ? esc(target[i]) : `<span class="${targetHit[w] ? "hit" : "miss"}">${esc(target[i])}</span>`;
+      html += w < 0 || (lyOn && !ly.karaoke) ? esc(target[i]) : `<span class="${targetHit[w] ? "hit" : "miss"}">${esc(target[i])}</span>`;
     }
     const n = targetHit.filter(Boolean).length;
     const heard = (current + " " + interimPart).trim();
-    cap.innerHTML = html + `<span id="score">${n} / ${targetHit.length} · heard: ${esc(heard || "…")}</span>`;
+    const info = lyOn
+      ? `line ${lyIdx + 1} / ${lyLines.length} · next: ${esc(lyLines[lyIdx + 1] || "(end)")}`
+      : `${n} / ${targetHit.length}`;
+    cap.innerHTML = html + `<span id="score">${info} · heard: ${esc(heard || "…")}</span>`;
   } else {
     const fin = sentence(current);
     cap.innerHTML = interimPart && interimPart !== current ? `<span class="interim">${esc(sentence(interimPart))}</span>` : esc(fin);
   }
 }
+
+// ---------- lyrics (Shift+L) ----------
+// Pasted lines are shown one at a time, each as the target. The follower walks a pointer through the song's
+// words as speech recognition hears them (forward only, nearest match first), so the screen flips when the
+// singer finishes a line or starts the next one. A missed word doesn't stall it: a later word pulls it forward.
+// Lyrics live only in this browser's localStorage, never in this file.
+const LY_KEY = "speech-silhouette-lyrics", LY_WINDOW = 12;
+const STOP = new Set(("a an the and or but to of in on at it is be am are was i you me my we he she his her its that this " +
+  "for with so as by up out oh do no yeah").split(" "));
+let ly = { text: "", mode: "follow", secs: 6, cue: "", hold: 700, karaoke: true };
+try { Object.assign(ly, JSON.parse(localStorage.getItem(LY_KEY) || "{}")); } catch {}
+let lyOn = false, lyLines = [], lyToks = [], lyFirst = [], lyIdx = 0;
+let lyP = 0, lyPAt = 0, lyLastAdv = 0, sessBase = 0, sessSkip = 0, sessWords = 0, cueCount = 0;
+const lyNorm = w => w.toLowerCase().normalize("NFKC").replace(/'/g, "");
+// same split as setTarget(), so word i of a line is targetHit[i]
+const lyTokenize = line => (line.match(charLevel() ? /[\p{L}\p{N}]/gu : /[\p{L}\p{N}']+/gu) || []).map(lyNorm);
+function lyBuild() {
+  lyLines = ly.text.split(/\r?\n/).map(s => s.replace(/[’‘`]/g, "'").replace(/\s+/g, " ").trim())
+    .filter(s => lyTokenize(s).length);
+  lyToks = []; lyFirst = [];
+  lyLines.forEach(line => { lyFirst.push(lyToks.length); for (const w of lyTokenize(line)) lyToks.push(w); });
+  lyFirst.push(lyToks.length);
+}
+function near(a, b) {
+  // equal, or one edit apart for words of 4+ letters (recognizer spellings, plurals)
+  if (a === b) return true;
+  if (Math.min(a.length, b.length) < 4 || Math.abs(a.length - b.length) > 1) return false;
+  let i = 0, j = 0, edits = 0;
+  while (i < a.length && j < b.length) {
+    if (a[i] === b[j]) { i++; j++; continue; }
+    if (++edits > 1) return false;
+    if (a.length > b.length) i++; else if (b.length > a.length) j++; else { i++; j++; }
+  }
+  return edits + (a.length - i) + (b.length - j) <= 1;
+}
+function lyFollow(p, words) {
+  for (const w of words) {
+    const end = Math.min(lyToks.length, p + LY_WINDOW);
+    for (let j = p; j < end; j++) {
+      if (!near(lyToks[j], w)) continue;
+      // a short hop takes any word; a long hop (skipping missed words) needs a word that isn't filler
+      if (j - p <= 2 || (w.length >= 4 && !STOP.has(w))) p = j + 1;
+      break;
+    }
+  }
+  return p;
+}
+function lyHeard(all) {
+  if (!lyOn) return;
+  const words = tokens(all).map(lyNorm);
+  sessWords = words.length;
+  if (ly.cue.trim()) {
+    const cue = lyNorm(ly.cue.trim()), c = words.filter(w => near(w, cue)).length;
+    if (c > cueCount) { cueCount = c; lyGo(lyIdx + 1); return; }
+  }
+  let p = lyFollow(sessBase, words.slice(sessSkip));
+  if (ly.mode !== "follow") p = Math.min(p, lyFirst[lyIdx + 1]);   // light words, but don't turn the page
+  p = Math.max(p, lyFirst[lyIdx]);
+  if (p !== lyP) { lyP = p; lyPAt = performance.now(); lyMark(); }
+}
+function lyMark() {
+  if (!lyOn || !target) return;
+  for (let i = 0; i < targetHit.length; i++) targetHit[i] = lyFirst[lyIdx] + i < lyP;
+  updateCaption();
+}
+function lyShow(i) {
+  lyIdx = Math.max(0, Math.min(lyLines.length - 1, i));
+  lyLastAdv = performance.now();
+  setTarget(lyLines[lyIdx]);
+  lyMark();
+  $("#lyLine").textContent = `${lyIdx + 1} / ${lyLines.length}`;
+}
+function lyGo(i) {   // manual, cue word or timer: jump and restart following from the top of that line
+  if (!lyOn) return;
+  lyShow(i);
+  lyP = lyFirst[lyIdx]; lyPAt = performance.now();
+  sessBase = lyP; sessSkip = sessWords;
+  lyMark();
+}
+function lyTick(now) {
+  if (!lyOn) return;
+  if (ly.mode === "timer") { if (now - lyLastAdv >= ly.secs * 1000 && lyIdx < lyLines.length - 1) lyGo(lyIdx + 1); return; }
+  if (ly.mode !== "follow") return;
+  let L = lyIdx;
+  while (L + 1 < lyLines.length && lyP >= lyFirst[L + 1]) L++;
+  // next line already started, or a line skipped: flip now. Line just finished: wait a beat so its last word shows.
+  if (L > lyIdx && (L > lyIdx + 1 || lyP > lyFirst[L] || now - lyPAt >= ly.hold)) lyShow(L);
+}
+function lySave() { try { localStorage.setItem(LY_KEY, JSON.stringify(ly)); } catch {} }
+function lyStart() {
+  lyBuild();
+  if (!lyLines.length) { toast("Paste some lyrics first"); return false; }
+  lyOn = true;
+  setCurrent("");
+  lyGo(0);
+  $("#lyLine").style.display = "block";
+  toast(`Lyrics on: ${lyLines.length} lines, ${({ follow: "following your voice", timer: `every ${ly.secs} s`, manual: "cue word or pedal" })[ly.mode]}`);
+  return true;
+}
+function lyStop() {
+  lyOn = false;
+  $("#lyLine").style.display = "none";
+  setTarget("");
+  toast("Lyrics off");
+}
+const lyPanel = $("#lyrics");
+const lyOpen = () => lyPanel.style.display === "flex";
+function openLyrics() {
+  $("#lyText").value = ly.text; $("#lyMode").value = ly.mode; $("#lySecs").value = ly.secs;
+  $("#lyHold").value = ly.hold; $("#lyCue").value = ly.cue; $("#lyKaraoke").checked = ly.karaoke;
+  lyPanel.style.display = "flex";
+  $("#lyText").focus();
+}
+function closeLyrics() { lyPanel.style.display = "none"; document.activeElement?.blur(); }
+function readLyricsPanel() {
+  ly.text = $("#lyText").value; ly.mode = $("#lyMode").value;
+  ly.secs = Math.max(1, +$("#lySecs").value || 6); ly.hold = Math.max(0, +$("#lyHold").value || 0);
+  ly.cue = $("#lyCue").value; ly.karaoke = $("#lyKaraoke").checked;
+  lySave();
+}
+lyPanel.addEventListener("input", readLyricsPanel);
+lyPanel.addEventListener("change", () => { readLyricsPanel(); if (lyOn) updateCaption(); });
+lyPanel.addEventListener("keydown", e => {
+  e.stopPropagation();
+  if (e.key === "Escape" || (e.shiftKey && e.key.toLowerCase() === "l" && e.target.tagName !== "TEXTAREA" && e.target.type !== "text")) closeLyrics();
+  else if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { readLyricsPanel(); if (lyStart()) closeLyrics(); }
+});
+$("#lyStart").onclick = () => { readLyricsPanel(); if (lyStart()) closeLyrics(); };
+$("#lyOff").onclick = () => { if (lyOn) lyStop(); closeLyrics(); };
+
 updateCaption();
 
 function setCurrent(s) {
@@ -361,7 +531,8 @@ function setLang(code) {
   $("#langFlash").classList.add("show");
   clearTimeout(flashTimer); flashTimer = setTimeout(() => $("#langFlash").classList.remove("show"), 1500);
   if ($("#setLang")) $("#setLang").value = code;
-  if (target) setTarget(target);                 // re-tokenise for the new language
+  if (lyOn) { lyBuild(); lyGo(lyIdx); }          // re-tokenise for the new language
+  else if (target) setTarget(target);
   if (rec && listening) { rec.lang = lang; micState(true); rec.stop(); }   // onend restarts with the new language
 }
 function startSpeech() {
@@ -370,8 +541,12 @@ function startSpeech() {
   rec.continuous = true;
   rec.interimResults = true;
   rec.lang = lang;
-  rec.onstart = () => micState(true);
+  rec.onstart = () => { micState(true); sessBase = lyP; sessSkip = 0; sessWords = 0; cueCount = 0; };
   rec.onresult = e => {
+    // the follower re-reads the whole session each time, so a revised interim guess can't push it off course
+    let all = "";
+    for (let i = 0; i < e.results.length; i++) all += e.results[i][0].transcript + " ";
+    lyHeard(all);
     let fin = "", interim = "";
     for (let i = e.resultIndex; i < e.results.length; i++) {
       const r = e.results[i];
@@ -502,6 +677,7 @@ function source() {
 function styleAt(i, now) {
   if (target) {
     if (i >= target.length) return "sep";
+    if (lyOn && !ly.karaoke) return "base";
     const w = targetChars[i];
     return w < 0 ? "miss" : targetHit[w] ? "hit" : "miss";
   }
@@ -605,7 +781,7 @@ function drawCaption() {
   if (target) {
     for (let i = 0; i < target.length; i++) {
       const w = targetChars[i];
-      chars.push([target[i], w < 0 ? "#f2f2f2" : targetHit[w] ? COL.hit : "rgba(242,242,242,.4)"]);
+      chars.push([target[i], w < 0 || (lyOn && !ly.karaoke) ? "#f2f2f2" : targetHit[w] ? COL.hit : "rgba(242,242,242,.4)"]);
     }
   } else for (const c of sentence(current)) chars.push([c, "#f2f2f2"]);
   if (!chars.length) return;
@@ -626,7 +802,7 @@ function drawCaption() {
     line.push([cc[0], cc[1], w]); lw += w;
   }
   if (line.length) lines.push(line);
-  const lh = fs * 1.25, score = target ? fs * 0.7 : 0;
+  const lh = fs * 1.25, score = target && !lyOn ? fs * 0.7 : 0;   // a performance video doesn't need a score
   let y = H - H * 0.07 - score - (lines.length - 1) * lh;
   ctx.textBaseline = "alphabetic"; ctx.textAlign = "left";
   ctx.shadowColor = "#000"; ctx.shadowBlur = 18;
@@ -635,7 +811,7 @@ function drawCaption() {
     for (const [c, col, w] of ln) { ctx.fillStyle = col; ctx.fillText(c, x, y); x += w; }
     y += lh;
   }
-  if (target) {
+  if (target && !lyOn) {
     ctx.font = `600 ${fs * 0.5}px -apple-system, "Helvetica Neue", Arial, sans-serif`;
     ctx.textAlign = "center"; ctx.fillStyle = "#aaa";
     ctx.fillText(`${targetHit.filter(Boolean).length} / ${targetHit.length}`, W / 2, y - lh + score + fs * 0.1);
@@ -872,6 +1048,7 @@ function loop(t) {
   const dt = (t - lastT) / 1000; lastT = t;
   crawl += dt * 5;                               // slow drift of the text through the body
   try { processFrame(); } catch (e) { console.warn(e); }
+  lyTick(t);
   if (boom) renderBoom(t, dt); else draw(t);
   meter();
   if (recorder) {
@@ -1014,10 +1191,17 @@ function snapshot() {
 addEventListener("keydown", e => {
   if ((e.metaKey || e.ctrlKey) && e.key === ",") { e.preventDefault(); toggleSettings(); return; }
   if (e.key === "Escape" && settingsEl.classList.contains("open")) { closeSettings(); return; }
-  if (e.metaKey || e.ctrlKey || entryMode) return;
+  if (e.metaKey || e.ctrlKey || entryMode || lyOpen()) return;
   if (/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) return;   // let the panel's controls use the keys
   const k = e.key.toLowerCase();
   if (k === ",") { toggleSettings(); return; }
+  if (e.shiftKey && k === "l") { e.preventDefault(); openLyrics(); return; }
+  if (lyOn) {
+    // page-turner pedals send Page Down / Page Up or the arrow keys
+    if (e.key === " " || e.key === "PageDown" || e.key === "ArrowRight") { e.preventDefault(); lyGo(lyIdx + 1); return; }
+    if (e.key === "PageUp" || e.key === "ArrowLeft" || e.key === "Backspace") { e.preventDefault(); lyGo(lyIdx - 1); return; }
+    if (e.key === "Home") { e.preventDefault(); lyGo(0); toast("Line 1"); return; }
+  }
   if (!e.shiftKey && LANG_KEYS[k]) { setLang(LANG_KEYS[k]); return; }
   if (k === "c") { showCaption = !showCaption; updateCaption(); }
   else if (k === "v") { video.style.display = video.style.display === "none" ? "" : "none"; }
@@ -1043,6 +1227,7 @@ addEventListener("keydown", e => {
   else if (k === "g") { e.preventDefault(); openEntry("target"); }
   else if (k === "r") toggleRecord();
   else if (k === "x" && !e.shiftKey) explode();
+  else if (k === "x" && lyOn) { lyGo(0); toast("Back to line 1"); }
   else if (k === "x") { if (target) { setCurrent(""); setTarget(target); toast("Target reset, try again"); } }
   else if (k === "p") snapshot();
   else if (k === "h") { const h = $("#hud"); h.style.opacity = h.style.opacity === "0" ? 1 : 0; }
