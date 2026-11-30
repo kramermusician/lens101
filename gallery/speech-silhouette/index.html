@@ -116,9 +116,10 @@
     </select></div>
   <div class="lyRow"><label for="lySecs">Seconds per line (timer)</label><input id="lySecs" type="number" min="1" max="60" step="0.5"></div>
   <div class="lyRow"><label for="lyHold">Wait after the last word (ms)</label><input id="lyHold" type="number" min="0" max="5000" step="100"></div>
+  <div class="lyRow"><label for="lyStuck">Move on if nothing matches (s)</label><input id="lyStuck" type="number" min="0" max="60" step="0.5"></div>
   <div class="lyRow"><label for="lyCue">Cue word (optional, any mode)</label><input id="lyCue" type="text" autocomplete="off" placeholder="say this word to jump to the next line"></div>
   <div class="lyRow"><input type="checkbox" id="lyKaraoke"> <span>Light up words as they're sung</span></div>
-  <small>Follow mode tracks the words it hears through the song, so a missed word doesn't stall it: the next line it hears pulls the screen forward.
+  <small>Follow mode tracks the words it hears through the song, so a missed word doesn't stall it: the next line it hears pulls the screen forward. If nothing on the line is recognised for the "move on" time, it goes to the next line anyway (0 turns that off). The counter at the top says why each line changed: heard, auto, key, cue or timer.
     Space or Page Down go to the next line, Page Up or Backspace go back, Home goes to line 1. ← → still change the text effect. A Bluetooth page-turner pedal set to Page Up / Page Down lets a guitarist turn lines with a foot.</small>
   <div class="lyBtns"><button id="lyStart">Start lyrics</button><button id="lyOff" class="ghost">Lyrics off</button></div>
 <div id="toast"></div>
@@ -377,13 +378,13 @@ function updateCaption() {
 // words as speech recognition hears them (forward only, nearest match first), so the screen flips when the
 // singer finishes a line or starts the next one. A missed word doesn't stall it: a later word pulls it forward.
 // Lyrics live only in this browser's localStorage, never in this file.
-const LY_KEY = "speech-silhouette-lyrics", LY_WINDOW = 12;
+const LY_KEY = "speech-silhouette-lyrics", LY_WINDOW = 16;
 const STOP = new Set(("a an the and or but to of in on at it is be am are was i you me my we he she his her its that this " +
   "for with so as by up out oh do no yeah").split(" "));
-let ly = { text: "", mode: "follow", secs: 6, cue: "", hold: 700, karaoke: true };
+let ly = { text: "", mode: "follow", secs: 6, cue: "", hold: 700, karaoke: true, stuck: 7 };
 try { Object.assign(ly, JSON.parse(localStorage.getItem(LY_KEY) || "{}")); } catch {}
 let lyOn = false, lyLines = [], lyToks = [], lyFirst = [], lyIdx = 0;
-let lyP = 0, lyPAt = 0, lyLastAdv = 0, sessBase = 0, sessSkip = 0, sessWords = 0, cueCount = 0;
+let lyP = 0, lyPAt = 0, lyLastAdv = 0, lyProgAt = 0, sessBase = 0, sessSkip = 0, sessWords = 0, cueCount = 0;
 const lyNorm = w => w.toLowerCase().normalize("NFKC").replace(/'/g, "");
 // same split as setTarget(), so word i of a line is targetHit[i]
 const lyTokenize = line => (line.match(charLevel() ? /[\p{L}\p{N}]/gu : /[\p{L}\p{N}']+/gu) || []).map(lyNorm);
@@ -394,70 +395,112 @@ function lyBuild() {
   lyLines.forEach(line => { lyFirst.push(lyToks.length); for (const w of lyTokenize(line)) lyToks.push(w); });
   lyFirst.push(lyToks.length);
 }
-function near(a, b) {
-  // equal, or one edit apart for words of 4+ letters (recognizer spellings, plurals)
-  if (a === b) return true;
-  if (Math.min(a.length, b.length) < 4 || Math.abs(a.length - b.length) > 1) return false;
-  let i = 0, j = 0, edits = 0;
-  while (i < a.length && j < b.length) {
-    if (a[i] === b[j]) { i++; j++; continue; }
-    if (++edits > 1) return false;
-    if (a.length > b.length) i++; else if (b.length > a.length) j++; else { i++; j++; }
+function lev(a, b, cap) {   // edit distance, giving up past cap
+  if (Math.abs(a.length - b.length) > cap) return cap + 1;
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    let rowMin = i;
+    for (let j = 1; j <= b.length; j++) {
+      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      if (cur[j] < rowMin) rowMin = cur[j];
+    }
+    if (rowMin > cap) return cap + 1;
+    prev = cur;
   }
-  return edits + (a.length - i) + (b.length - j) <= 1;
+  return prev[b.length];
 }
+function near(a, b) {
+  // sung words come back misspelled, clipped or pluralised: allow 1 edit from 4 letters, 2 from 7
+  if (a === b) return true;
+  const n = Math.min(a.length, b.length);
+  if (n < 3) return false;
+  if (n >= 5 && a.slice(0, 4) === b.slice(0, 4)) return true;
+  return lev(a, b, n >= 7 ? 2 : n >= 4 ? 1 : 0) <= (n >= 7 ? 2 : n >= 4 ? 1 : 0);
+}
+// walk the lyric pointer forward over heard words; returns the new pointer
 function lyFollow(p, words) {
-  for (const w of words) {
-    const end = Math.min(lyToks.length, p + LY_WINDOW);
+  for (let i = 0; i < words.length; i++) {
+    const w = words[i], end = Math.min(lyToks.length, p + LY_WINDOW);
     for (let j = p; j < end; j++) {
-      if (!near(lyToks[j], w)) continue;
+      // also catch "any time" heard for "anytime" and the reverse
+      const one = near(lyToks[j], w);
+      const joinedHeard = !one && i + 1 < words.length && lyToks[j] === w + words[i + 1];
+      const joinedLyric = !one && !joinedHeard && j + 1 < lyToks.length && lyToks[j] + lyToks[j + 1] === w;
+      if (!one && !joinedHeard && !joinedLyric) continue;
       // a short hop takes any word; a long hop (skipping missed words) needs a word that isn't filler
-      if (j - p <= 2 || (w.length >= 4 && !STOP.has(w))) p = j + 1;
+      if (j - p <= 3 || (w.length >= 3 && !STOP.has(w))) {
+        p = j + (joinedLyric ? 2 : 1);
+        if (joinedHeard) i++;
+      }
       break;
     }
   }
   return p;
 }
-function lyHeard(all) {
+// results: the session's SpeechRecognitionResultList. Each result has up to 3 guesses; take whichever moves furthest.
+function lyHeard(results) {
   if (!lyOn) return;
-  const words = tokens(all).map(lyNorm);
-  sessWords = words.length;
-  if (ly.cue.trim()) {
-    const cue = lyNorm(ly.cue.trim()), c = words.filter(w => near(w, cue)).length;
-    if (c > cueCount) { cueCount = c; lyGo(lyIdx + 1); return; }
+  let p = sessBase, skip = sessSkip, count = 0, cueSeen = 0;
+  const cue = ly.cue.trim() ? lyNorm(ly.cue.trim()) : "";
+  for (let i = 0; i < results.length; i++) {
+    const r = results[i];
+    let best = null;
+    for (let a = 0; a < r.length; a++) {
+      const words = tokens(r[a].transcript).map(lyNorm);
+      const fresh = words.slice(Math.min(words.length, skip));
+      const q = lyFollow(p, fresh);
+      if (!best || q > best.q) best = { q, words };
+    }
+    if (!best) continue;
+    if (cue) cueSeen += tokens(r[0].transcript).map(lyNorm).filter(w => near(w, cue)).length;
+    skip = Math.max(0, skip - best.words.length);
+    count += best.words.length;
+    p = best.q;
   }
-  let p = lyFollow(sessBase, words.slice(sessSkip));
+  sessWords = count;
+  if (cue && cueSeen > cueCount) { cueCount = cueSeen; lyGo(lyIdx + 1, "cue"); return; }
   if (ly.mode !== "follow") p = Math.min(p, lyFirst[lyIdx + 1]);   // light words, but don't turn the page
   p = Math.max(p, lyFirst[lyIdx]);
-  if (p !== lyP) { lyP = p; lyPAt = performance.now(); lyMark(); }
+  if (p !== lyP) {
+    if (p > lyP) lyProgAt = performance.now();
+    lyP = p; lyPAt = performance.now(); lyMark();
+  }
 }
 function lyMark() {
   if (!lyOn || !target) return;
   for (let i = 0; i < targetHit.length; i++) targetHit[i] = lyFirst[lyIdx] + i < lyP;
   updateCaption();
 }
-function lyShow(i) {
+const LY_WHY = { voice: "heard", auto: "auto", pedal: "key", cue: "cue", timer: "timer" };
+function lyShow(i, why = "voice") {
   lyIdx = Math.max(0, Math.min(lyLines.length - 1, i));
-  lyLastAdv = performance.now();
+  lyLastAdv = lyProgAt = performance.now();
   setTarget(lyLines[lyIdx]);
   lyMark();
-  $("#lyLine").textContent = `${lyIdx + 1} / ${lyLines.length}`;
+  // the small counter says why the line changed, so a test run shows whether the voice is being followed
+  $("#lyLine").textContent = `${lyIdx + 1} / ${lyLines.length} · ${LY_WHY[why] || why}`;
 }
-function lyGo(i) {   // manual, cue word or timer: jump and restart following from the top of that line
+function lyGo(i, why = "pedal") {   // key, cue word, timer or auto: jump and restart following from the top of that line
   if (!lyOn) return;
-  lyShow(i);
+  lyShow(i, why);
   lyP = lyFirst[lyIdx]; lyPAt = performance.now();
   sessBase = lyP; sessSkip = sessWords;
   lyMark();
 }
 function lyTick(now) {
   if (!lyOn) return;
-  if (ly.mode === "timer") { if (now - lyLastAdv >= ly.secs * 1000 && lyIdx < lyLines.length - 1) lyGo(lyIdx + 1); return; }
+  const last = lyIdx >= lyLines.length - 1;
+  if (ly.mode === "timer") { if (now - lyLastAdv >= ly.secs * 1000 && !last) lyGo(lyIdx + 1, "timer"); return; }
   if (ly.mode !== "follow") return;
-  let L = lyIdx;
-  while (L + 1 < lyLines.length && lyP >= lyFirst[L + 1]) L++;
-  // next line already started, or a line skipped: flip now. Line just finished: wait a beat so its last word shows.
-  if (L > lyIdx && (L > lyIdx + 1 || lyP > lyFirst[L] || now - lyPAt >= ly.hold)) lyShow(L);
+  // sung = the line holding the last matched word; next = the line the pointer now waits in
+  const lineOf = k => { let L = 0; while (L + 1 < lyLines.length && k >= lyFirst[L + 1]) L++; return L; };
+  const sung = lyP > 0 ? lineOf(lyP - 1) : 0, next = lineOf(lyP);
+  // singer is already on a later line: show that line now. Line just finished: wait a beat so its last word shows.
+  if (sung > lyIdx) { lyShow(sung, "voice"); return; }
+  if (next > lyIdx && now - lyPAt >= ly.hold) { lyShow(next, "voice"); return; }
+  // nothing recognised for a while: move on anyway. Any matched word resets the clock, so a slow line isn't cut short.
+  if (ly.stuck > 0 && !last && now - lyProgAt >= ly.stuck * 1000) lyGo(lyIdx + 1, "auto");
 }
 function lySave() { try { localStorage.setItem(LY_KEY, JSON.stringify(ly)); } catch {} }
 function lyStart() {
@@ -465,7 +508,7 @@ function lyStart() {
   if (!lyLines.length) { toast("Paste some lyrics first"); return false; }
   lyOn = true;
   setCurrent("");
-  lyGo(0);
+  lyGo(0, "start");
   $("#lyLine").style.display = "block";
   toast(`Lyrics on: ${lyLines.length} lines, ${({ follow: "following your voice", timer: `every ${ly.secs} s`, manual: "cue word or pedal" })[ly.mode]}`);
   return true;
@@ -480,7 +523,7 @@ const lyPanel = $("#lyrics");
 const lyOpen = () => lyPanel.style.display === "flex";
 function openLyrics() {
   $("#lyText").value = ly.text; $("#lyMode").value = ly.mode; $("#lySecs").value = ly.secs;
-  $("#lyHold").value = ly.hold; $("#lyCue").value = ly.cue; $("#lyKaraoke").checked = ly.karaoke;
+  $("#lyHold").value = ly.hold; $("#lyStuck").value = ly.stuck; $("#lyCue").value = ly.cue; $("#lyKaraoke").checked = ly.karaoke;
   lyPanel.style.display = "flex";
   $("#lyText").focus();
 }
@@ -488,6 +531,7 @@ function closeLyrics() { lyPanel.style.display = "none"; document.activeElement?
 function readLyricsPanel() {
   ly.text = $("#lyText").value; ly.mode = $("#lyMode").value;
   ly.secs = Math.max(1, +$("#lySecs").value || 6); ly.hold = Math.max(0, +$("#lyHold").value || 0);
+  ly.stuck = Math.max(0, +($("#lyStuck").value || 0));
   ly.cue = $("#lyCue").value; ly.karaoke = $("#lyKaraoke").checked;
   lySave();
 }
@@ -541,13 +585,13 @@ function startSpeech() {
   rec = new SR();
   rec.continuous = true;
   rec.interimResults = true;
+  rec.maxAlternatives = 3;                      // the lyric follower tries every guess, singing confuses the first one
   rec.lang = lang;
-  rec.onstart = () => { micState(true); sessBase = lyP; sessSkip = 0; sessWords = 0; cueCount = 0; };
+  rec.onstart = () => { lastHeardAt = performance.now(); micState(true); sessBase = lyP; sessSkip = 0; sessWords = 0; cueCount = 0; };
   rec.onresult = e => {
     // the follower re-reads the whole session each time, so a revised interim guess can't push it off course
-    let all = "";
-    for (let i = 0; i < e.results.length; i++) all += e.results[i][0].transcript + " ";
-    lyHeard(all);
+    lastHeardAt = performance.now();
+    lyHeard(e.results);
     let fin = "", interim = "";
     for (let i = e.resultIndex; i < e.results.length; i++) {
       const r = e.results[i];
@@ -562,19 +606,32 @@ function startSpeech() {
     if (e.error === "not-allowed" || e.error === "service-not-allowed") {
       listening = false; micState(false, "mic blocked, press Shift+T to type");
     } else if (e.error === "network") micState(false, "speech needs internet");
+    else if (e.error === "audio-capture" && usedTrack) {
+      // the chosen input can't feed recognition in this Chrome: use the system default mic from now on
+      trackFailed = true; toast("Speech now listens to the system default mic");
+    }
   };
   rec.onend = () => {
     if (listening) { rec.lang = lang; recStart(); }
     else micState(false, "mic off");
   };
   listening = true;
+  lastHeardAt = performance.now();
   recStart();
 }
+let usedTrack = false, trackFailed = false, lastHeardAt = 0, lastRestartAt = 0;
 function recStart() {
   // recent Chrome accepts an audio track here, which is how a non-default input reaches speech recognition
-  const track = speechFollows && micStream?.getAudioTracks()[0];
+  const track = speechFollows && !trackFailed && micStream?.getAudioTracks()[0];
+  usedTrack = !!track;
   try { track ? rec.start(track) : rec.start(); }
-  catch (e) { if (track) { try { rec.start(); } catch {} } }
+  catch (e) { if (track) { usedTrack = false; try { rec.start(); } catch {} } }
+}
+// Chrome's recognizer sometimes stalls without an error; if nothing comes back for 10 s, restart it
+function speechWatchdog(now) {
+  if (!rec || !listening || now - lastHeardAt < 10000 || now - lastRestartAt < 10000) return;
+  lastRestartAt = now;
+  try { rec.abort(); } catch {}                // onend restarts it
 }
 function restartSpeech() { if (rec && listening) rec.stop(); }   // onend restarts with current settings
 
@@ -1278,6 +1335,7 @@ function loop(t) {
   crawl += dt * 5;                               // slow drift of the text through the body
   try { processFrame(); } catch (e) { console.warn(e); }
   lyTick(t);
+  speechWatchdog(t);
   if (boom) renderBoom(t, dt); else draw(t);
   meter();
   if (recorder) {
@@ -1429,7 +1487,7 @@ addEventListener("keydown", e => {
   if (e.shiftKey && k === "l") { e.preventDefault(); openLyrics(); return; }
   if (lyOn) {
     // page-turner pedals: set them to Page Down / Page Up; the arrows stay on text size and effect
-    if (e.key === " " || e.key === "PageDown") { e.preventDefault(); lyGo(lyIdx + 1); return; }
+    if (e.key === " " || e.key === "PageDown") { e.preventDefault(); lyGo(lyIdx + 1, "pedal"); return; }
     if (e.key === "PageUp" || e.key === "Backspace") { e.preventDefault(); lyGo(lyIdx - 1); return; }
     if (e.key === "Home") { e.preventDefault(); lyGo(0); toast("Line 1"); return; }
   }
