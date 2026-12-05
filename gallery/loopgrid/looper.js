@@ -44,8 +44,10 @@ function outLatencySamples() {
   return Math.round(l * app.sr);
 }
 function pmod(a, b) { const r = a % b; return r < 0 ? r + b : r; }
-function beatLen() { return app.bpm ? (60 / app.bpm) * app.sr : null; }
-function barLen() { return app.bpm ? (60 / app.bpm) * app.sr * 4 : null; }
+// While a drum pattern owns the grid (drums.js), its bar length is the beat
+// grid, so drums, click and camera loops all count the same samples.
+function beatLen() { if (drum.barS) return drum.barS / 4; return app.bpm ? (60 / app.bpm) * app.sr : null; }
+function barLen() { if (drum.barS) return drum.barS; return app.bpm ? (60 / app.bpm) * app.sr * 4 : null; }
 function offsetSamples() { return Math.round(app.cameraOffsetMs / 1000 * app.sr); }
 
 // ---------- messages ----------
@@ -59,7 +61,7 @@ function flash(msg, ms = 2600) {
 }
 function post(m) { if (app.node) app.node.port.postMessage(m); }
 function pushClick() {
-  const on = !!app.bpm && (app.click || app.state === 'countIn');
+  const on = !!app.bpm && (app.click || app.state === 'countIn' || drumCounting());
   post({ type: 'click', on, beatLen: beatLen() || 0, barBeats: 4, origin: app.beatOrigin });
 }
 
@@ -91,6 +93,7 @@ async function start() {
     app.node.connect(app.ctx.destination, 2);
     app.master.connect(app.ctx.destination);
     app.master.connect(app.recDest);
+    initDrums();
 
     await startMedia();
     if (app.ctx.state !== 'running') await app.ctx.resume();
@@ -100,7 +103,7 @@ async function start() {
     await fillDevicePickers();
     loadSettings();
     requestAnimationFrame(draw);
-    flash('Space to record. Headphones recommended, so the speakers do not feed back.', 5000);
+    flash('Space to record the camera. Enter to record a drum pattern first. Headphones recommended.', 6000);
   } catch (err) {
     console.error(err);
     btn.disabled = false;
@@ -272,7 +275,7 @@ function beginTake(p, pinned) {
   if (app.loops.length >= MAX_LOOPS) return flash('All 9 tiles are full. Shift+number clears one.');
   if (app.memoryBytes >= MEMORY_CAP) return flash('Loop memory is at the cap. Clear a tile first.');
   const bar = barLen();
-  if (app.countIn && app.loops.length === 0 && bar) {
+  if (app.countIn && app.loops.length === 0 && bar && app.masterLength == null) {
     app.beatOrigin = p;
     app.countInEnd = p + Math.round(bar);
     app.recStart = app.countInEnd;
@@ -281,7 +284,7 @@ function beginTake(p, pinned) {
     pushClick();
     return;
   }
-  if (app.countIn && app.loops.length === 0) flash('No tempo, so no count-in: tap T first');
+  if (app.countIn && app.loops.length === 0 && !bar) flash('No tempo, so no count-in: tap T first');
   app.recStart = pinned != null ? pinned : snapToGrid(p);
   app.keepFrom = Math.min(app.recStart, p) - Math.round(0.2 * app.sr);
   app.state = 'recording';
@@ -349,7 +352,8 @@ function removeLoop(loop) {
   post({ type: 'remove', id: loop.id });
   releaseFrames(loop);
   if (app.selectedId === loop.id) app.selectedId = app.loops.length ? app.loops[app.loops.length - 1].id : null;
-  if (app.loops.length === 0) {
+  if (app.loops.length === 0 && !drum.running) {
+    drum.barS = null;
     app.masterLength = null;
     if (app.state === 'armed') app.state = 'idle';
   }
@@ -366,6 +370,7 @@ function clearAll() {
 }
 
 function tick(p) {
+  drumTick(p);
   if (app.state === 'countIn' && p >= app.countInEnd) {
     app.state = 'recording';
     pushClick();
@@ -412,7 +417,7 @@ function snapLength(raw) {
 // ---------- tempo ----------
 
 function tapTempo() {
-  if (app.loops.length || app.state !== 'idle') return flash('Tap tempo works before the first loop');
+  if (app.loops.length || app.state !== 'idle' || drum.running) return flash('Tap tempo works before the first loop or drum pattern');
   const p = now(); if (p == null) return;
   if (app.taps.length && p - app.taps[app.taps.length - 1] > 2 * app.sr) app.taps = [];
   app.taps.push(p);
@@ -422,11 +427,12 @@ function tapTempo() {
   app.bpm = Math.round((60 * app.sr / avg) * 10) / 10;
   app.beatOrigin = p;
   pushClick();
+  drumUi();
   flash(app.bpm.toFixed(1) + ' BPM');
 }
 
 function freeMode() {
-  if (app.loops.length) return flash('Free mode needs an empty grid');
+  if (app.loops.length || drum.running) return flash('Free mode needs an empty grid and no drum pattern');
   app.bpm = null; app.taps = [];
   pushClick();
   flash('Free mode: the first loop sets the length');
@@ -648,6 +654,7 @@ function draw(t) {
     g.beginPath(); roundRect(g, r.x + 1.5 * scale, r.y + 1.5 * scale, r.w - 3 * scale, r.h - 3 * scale, 9 * scale); g.stroke();
   }
   updateHud(p, beatsNow);
+  drawDrums(p);
 }
 
 function roundRect(g, x, y, w, h, r) {
@@ -715,6 +722,7 @@ function updateHud(p, beats) {
 
 function handleKey(code, shift, repeat) {
   if (repeat && (code === 'Space' || code === 'KeyT')) return true;
+  if (drumKey(code, shift, repeat)) return true;
   const digit = /^Digit([1-9])$/.exec(code);
   if (digit) {
     const i = Number(digit[1]) - 1;
@@ -733,7 +741,7 @@ function handleKey(code, shift, repeat) {
     case 'KeyS': app.sync = !app.sync; flash('Loop sync ' + (app.sync ? 'on' : 'off')); return true;
     case 'KeyT': tapTempo(); return true;
     case 'KeyF': freeMode(); return true;
-    case 'KeyM': app.click = !app.click; pushClick(); flash(app.bpm ? 'Click ' + (app.click ? 'on' : 'off') : 'Click needs a tempo: tap T'); return true;
+    case 'KeyM': app.click = !app.click; pushClick(); drumUi(); flash(app.bpm ? 'Click ' + (app.click ? 'on' : 'off') : 'Click needs a tempo: tap T'); return true;
     case 'KeyI': app.instant = !app.instant; flash(app.instant ? 'Instant loop on: space closes a loop and starts the next take at once' : 'Instant loop off: space closes, space again records'); return true;
     case 'KeyC': app.countIn = !app.countIn; flash('Count-in ' + (app.countIn ? 'on' : 'off')); return true;
     case 'KeyR': toggleRecord(); return true;
@@ -752,7 +760,7 @@ function handleKey(code, shift, repeat) {
     case 'KeyV': if (shift) { app.liveReverb = !app.liveReverb; post({ type: 'liveReverb', on: app.liveReverb }); flash('Live reverb ' + (app.liveReverb ? 'on: the next take keeps it' : 'off')); } else toggleReverb(); return true;
     case 'Slash': if (shift) toggleDialog('#help'); return true;
     case 'Comma': toggleDialog('#settings'); return true;
-    case 'Enter': toggleFullscreen(); return true;
+    case 'Backslash': toggleFullscreen(); return true;
     default: return false;
   }
 }
