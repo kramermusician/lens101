@@ -46,7 +46,7 @@ function ensure(code, cb) {
   if (st) { if (cb) st.waiting.push(cb); return; }
   st = S[code] = { status: 'loading', waiting: cb ? [cb] : [] };
   function done() { var w = st.waiting; st.waiting = []; w.forEach(function (f) { f(st); }); }
-  addScript(DATA + code + '.js?v=202611131625', function () { prepare(code, st); done(); }, function () { st.status = 'missing'; done(); });
+  addScript(DATA + code + '.js?v=202612082004', function () { prepare(code, st); done(); }, function () { st.status = 'missing'; done(); });
 }
 function prepare(code, st) {
   var D = window.PWW && window.PWW[code], Lg = P.langs[code];
@@ -74,7 +74,7 @@ function prepare(code, st) {
 
 // cross.js: the same concept across languages
 var CROSS = null; // {"fr:maison|n": [["es","casa|n"], ...]}
-addScript(DATA + 'cross.js?v=202611131625', function () {
+addScript(DATA + 'cross.js?v=202612082004', function () {
   var C = window.PWW && window.PWW.cross;
   if (!C || !C.groups) return;
   CROSS = {};
@@ -126,7 +126,7 @@ function setLang(code, then) {
   document.body.className = 'lang-' + code;
   setUrlLang(code);
   // clear the old web off the screen right away
-  current = null; history = []; view = []; viewEdges = []; hover = null; drag = null; D = null; byId = {}; INDEX = [];
+  current = null; history = []; view = []; bridge = null; if (mode === 'bridge') mode = 'local'; viewEdges = []; hover = null; drag = null; D = null; byId = {}; INDEX = [];
   document.getElementById('back').disabled = true;
   box.placeholder = L.placeholder; box.value = ''; sug.style.display = 'none';
   if (!S[code] || S[code].status === 'loading') panel.innerHTML = '<p class="empty">Loading ' + esc(L.name) + '&hellip;</p>';
@@ -153,6 +153,9 @@ function activate(st, then) {
     return;
   }
   document.getElementById('stats').textContent = num(D.meta.nodes || D.nodes.length) + ' words · ' + num(D.meta.links || D.edges.length) + ' links';
+  if (then.id2 && byId[then.id] && byId[then.id2]) { modeButtons(); startBridge(byId[then.id], byId[then.id2], true); return; }
+  var tw = then.q && twoWords(then.q);
+  if (tw && tw.na && tw.nb && tw.na !== tw.nb) { startBridge(tw.na, tw.nb, true); return; }
   var start = then.id ? byId[then.id] : null;
   if (!start && then.q) { var hit = find(then.q)[0]; if (hit) start = hit.n; }
   if (start) go(start, true);
@@ -247,6 +250,7 @@ function crossHtml(n) {
 function renderPanel(keepScroll) {
   var n = current;
   if (!D) return;
+  if (mode === 'bridge' && bridge) { renderBridgePanel(); return; }
   if (!n) {
     panel.innerHTML = '<p class="empty">' + L.emptyHtml + '<br><br>Press <kbd>/</kbd> to jump to the box.</p>';
     return;
@@ -306,12 +310,14 @@ function go(n, noHistory) {
   showAbout(false);
   if (current && current !== n && !noHistory) history.push(current);
   current = n;
+  if (mode === 'bridge') { bridge = null; mode = 'local'; modeButtons(); }
   document.getElementById('back').disabled = !history.length;
   try { location.hash = lang + ':' + encodeURIComponent(n.id); } catch (e) {}
   renderPanel();
   buildView(true);
 }
 document.getElementById('back').onclick = function () { var p = history.pop(); if (p) go(p, true); };
+// Pressing back from a two-word web returns to the word you were on
 document.getElementById('random').onclick = function () {
   if (D) go(D.nodes[Math.floor(Math.random() * D.nodes.length)]);
 };
@@ -323,6 +329,8 @@ document.querySelectorAll('#langs button').forEach(function (b) {
 var sug = document.getElementById('suggest'), sel = 0, results = [];
 function showSuggest() {
   if (!D) { sug.style.display = 'none'; return; }
+  var two = twoWords(box.value);
+  if (two) { showBridgeSuggest(two); return; }
   results = find(box.value);
   var addRow = ADD.can && box.value.trim() && !find.exact ? '<div class="addRow" data-add="1">' + ADD.label(box.value.trim()) + '</div>' : '';
   if (!results.length) { sug.style.display = box.value.trim() ? 'block' : 'none'; sug.innerHTML = box.value.trim() ? '<div><small>Not in the web yet.</small></div>' + addRow : ''; return; }
@@ -333,17 +341,45 @@ function showSuggest() {
   }).join('');
   sug.style.display = 'block';
 }
+// ---------- two words: "dream, improvise" ----------
+// A comma splits the box into two words, unless the whole text is itself a word (Greek καλά, ευχαριστώ).
+function twoWords(v) {
+  if (v.indexOf(',') < 0) return null;
+  var parts = v.split(',').map(function (x) { return x.trim(); });
+  if (parts.length !== 2 || !parts[0] || !parts[1]) return parts.length === 2 && parts[0] ? { a: parts[0], b: '', hits: null } : null;
+  find(v); if (find.exact) return null;
+  var ha = find(parts[0]), ea = find.exact, hb = find(parts[1]), eb = find.exact;
+  return { a: parts[0], b: parts[1], na: ha[0] && ha[0].n, nb: hb[0] && hb[0].n, ea: ea, eb: eb };
+}
+function showBridgeSuggest(two) {
+  results = [];
+  var h;
+  if (!two.b) h = '<div><small>Type a second word after the comma to connect the two.</small></div>';
+  else if (two.na && two.nb && two.na === two.nb) h = '<div><small>Both words open ' + esc(L.display(two.na)) + '. Pick two different words.</small></div>';
+  else if (two.na && two.nb) {
+    h = '<div class="on bridgeRow" data-bridge="1"><span class="via">connect</span><b style="color:' + POS_COLOR[two.na.pos] + '">' + esc(L.display(two.na)) + '</b><small>' + esc(two.na.g || '') + '</small>' +
+      '<span class="via">and</span><b style="color:' + POS_COLOR[two.nb.pos] + '">' + esc(L.display(two.nb)) + '</b><small>' + esc(two.nb.g || '') + '</small></div>';
+    if (!two.ea || !two.eb) h += '<div><small>Closest match' + (!two.ea && !two.eb ? 'es' : '') + ' for ' + esc(andList([!two.ea ? two.a : '', !two.eb ? two.b : ''].filter(Boolean))) + '; ' + (ADD.can ? 'add the exact word below, or type it another way.' : 'type it another way to pick a different word.') + '</small></div>';
+  } else h = '<div><small>' + esc(andList([!two.na ? two.a : '', !two.nb ? two.b : ''].filter(Boolean))) + ' not in the web yet.</small></div>';
+  if (ADD.can) [[two.a, two.ea], [two.b, two.eb]].forEach(function (x) { if (x[0] && !x[1]) h += '<div class="addRow" data-addq="' + esc(x[0]) + '">' + ADD.label(x[0]) + '</div>'; });
+  sug.innerHTML = h; sug.style.display = 'block';
+  showBridgeSuggest.last = two;
+}
 box.addEventListener('input', function () { sel = 0; showSuggest(); });
 box.addEventListener('focus', function () { if (box.value) showSuggest(); });
 box.addEventListener('keydown', function (ev) {
   if (ev.isComposing) return;
   if (ev.key === 'ArrowDown') { sel = Math.min(sel + 1, results.length - 1); showSuggest(); ev.preventDefault(); }
   else if (ev.key === 'ArrowUp') { sel = Math.max(sel - 1, 0); showSuggest(); ev.preventDefault(); }
+  else if (ev.key === 'Enter' && twoWords(box.value)) { var tw = twoWords(box.value); if (tw.na && tw.nb && tw.na !== tw.nb) { sug.style.display = 'none'; box.blur(); startBridge(tw.na, tw.nb); } }
   else if (ev.key === 'Enter') { if (results[sel]) pick(results[sel].n); else if (!results.length && ADD.can && box.value.trim()) ADD.start(box.value.trim()); }
   else if (ev.key === 'Escape') { sug.style.display = 'none'; box.blur(); }
 });
 sug.addEventListener('mousedown', function (ev) {
   if (ev.target.closest('[data-add]')) { ADD.start(box.value.trim()); ev.preventDefault(); return; }
+  var aq = ev.target.closest('[data-addq]');
+  if (aq) { ADD.start(aq.getAttribute('data-addq')); ev.preventDefault(); return; }
+  if (ev.target.closest('[data-bridge]')) { var tw = showBridgeSuggest.last; sug.style.display = 'none'; box.blur(); startBridge(tw.na, tw.nb); ev.preventDefault(); return; }
   var t = ev.target.closest('[data-i]');
   if (t) { pick(results[+t.getAttribute('data-i')].n); ev.preventDefault(); }
 });
@@ -354,11 +390,75 @@ document.addEventListener('keydown', function (ev) {
 });
 document.addEventListener('mousedown', function (ev) { if (!ev.target.closest('#searchWrap')) sug.style.display = 'none'; });
 
+// ---------- bridge: the web between two words ----------
+function bfs(src) {
+  var d = {}, q = [src]; d[src.id] = 0;
+  for (var i = 0; i < q.length; i++) q[i].links.forEach(function (l) { if (d[l.n.id] == null) { d[l.n.id] = d[q[i].id] + 1; q.push(l.n); } });
+  return d;
+}
+function computeBridge(a, b) {
+  var dA = bfs(a), dB = bfs(b), d = dA[b.id];
+  if (d == null) return { a: a, b: b, d: null, dA: dA, dB: dB, paths: [], count: 0 };
+  // every shortest route, counted and listed (up to 8, common words first)
+  var ways = {}; ways[a.id] = 1;
+  var layers = [];
+  D.nodes.forEach(function (n) { if (dA[n.id] != null && dB[n.id] != null && dA[n.id] + dB[n.id] === d) (layers[dA[n.id]] = layers[dA[n.id]] || []).push(n); });
+  for (var k = 1; k <= d; k++) layers[k].forEach(function (n) { ways[n.id] = 0; n.links.forEach(function (l) { if (dA[l.n.id] === k - 1 && ways[l.n.id]) ways[n.id] += ways[l.n.id]; }); });
+  var paths = [], pop = function (n) { return n.rank || 1e5; };
+  (function walk(n, acc) {
+    if (paths.length >= 8) return;
+    if (n === b) { paths.push(acc.concat(n)); return; }
+    n.links.filter(function (l) { return dA[l.n.id] === dA[n.id] + 1 && dB[l.n.id] === dB[n.id] - 1; })
+      .sort(function (x, y) { return pop(x.n) - pop(y.n); })
+      .forEach(function (l) { walk(l.n, acc.concat(n)); });
+  })(a, []);
+  return { a: a, b: b, d: d, dA: dA, dB: dB, paths: paths, count: ways[b.id] || 0 };
+}
+function startBridge(a, b, noHistory) {
+  showAbout(false);
+  if (current && !noHistory && mode !== 'bridge') history.push(current);
+  document.getElementById('back').disabled = !history.length;
+  bridge = computeBridge(a, b);
+  current = a; mode = 'bridge';
+  try { location.hash = lang + ':' + encodeURIComponent(a.id) + '~' + encodeURIComponent(b.id); } catch (e) {}
+  modeButtons();
+  renderBridgePanel();
+  buildView(true);
+}
+function onBridge(n) { var B = bridge; return B.d != null && B.dA[n.id] + B.dB[n.id] === B.d; }
+function bridgeEdge(e) { var B = bridge; return onBridge(e.a) && onBridge(e.b) && Math.abs(B.dA[e.a.id] - B.dA[e.b.id]) === 1; }
+function renderBridgePanel() {
+  var B = bridge, a = B.a, b = B.b;
+  function w(n) { return '<span class="chip" data-id="' + esc(n.id) + '" title="' + esc(n.g || '') + '" style="color:' + POS_COLOR[n.pos] + '">' + esc(L.display(n)) + '</span>'; }
+  var h = '<h2><span style="color:' + POS_COLOR[a.pos] + '">' + esc(L.display(a)) + '</span> <span class="bridgeAmp">&harr;</span> <span style="color:' + POS_COLOR[b.pos] + '">' + esc(L.display(b)) + '</span></h2>';
+  h += '<div class="gloss">' + esc((a.g || '').split(',')[0]) + ' &harr; ' + esc((b.g || '').split(',')[0]) + '</div>';
+  if (B.d == null) { panel.innerHTML = h + '<p class="note">These two are not connected in this web.</p>'; return; }
+  h += '<div class="tags"><span class="tag">' + B.d + ' step' + (B.d === 1 ? '' : 's') + ' apart</span><span class="tag">' + num(B.count) + ' shortest route' + (B.count === 1 ? '' : 's') + '</span></div>';
+  h += '<h3>Shortest route' + (B.paths.length > 1 ? 's' : '') + (B.count > B.paths.length ? ' (first ' + B.paths.length + ', common words first)' : '') + '</h3>';
+  B.paths.forEach(function (p, i) {
+    h += '<div class="route' + (i ? '' : ' first') + '">' + p.map(w).join('<span class="arrow">&rarr;</span>') + '</div>';
+  });
+  h += '<h3>The first route, word by word</h3>';
+  B.paths[0].forEach(function (n, i) {
+    var nx = B.paths[0][i + 1], rel = '';
+    if (nx) n.links.forEach(function (l) { if (l.n === nx) rel = l.rel; });
+    h += '<div class="rel" data-id="' + esc(n.id) + '" style="border-left-color:' + (rel ? REL_COLOR[rel] : 'var(--accent)') + '"><b style="color:' + POS_COLOR[n.pos] + '">' + esc(L.display(n)) + '</b>' + small(n) + '<span class="g">' + esc(n.g || '') + '</span>' + (rel ? '<span class="k" style="color:' + REL_COLOR[rel] + '">' + REL_LABEL[rel] + ' &darr;</span>' : '') + '</div>';
+  });
+  h += '<p class="note">Detours, top left, add the words on routes one or two steps longer. Click any word to open it.</p>';
+  panel.innerHTML = h;
+  panel.scrollTop = 0;
+}
+function modeButtons() {
+  document.getElementById('modeLocal').className = mode === 'local' ? 'on' : '';
+  document.getElementById('modeAll').className = mode === 'all' ? 'on' : '';
+}
+
 // ---------- graph ----------
 var canvas = document.getElementById('c'), ctx = canvas.getContext('2d');
 var W = 0, H = 0, DPR = 1;
 var cam = { x: 0, y: 0, k: 1 }, camTo = null;
 var mode = 'local', depth = 2;
+var bridge = null, detour = 0; // two-word mode: {a, b, d, dA, dB, paths}
 var view = [], viewEdges = [], inView = {}, level = {};
 var alpha = 1, hover = null, drag = null, moved = false, started = false;
 
@@ -372,7 +472,26 @@ window.addEventListener('resize', function () { resize(); });
 function buildView(recenter) {
   inView = {}; level = {}; view = [];
   if (!D) { viewEdges = []; return; }
-  if (mode === 'all' || !current) {
+  if (mode === 'bridge' && bridge) {
+    var B = bridge, span = (B.d || 1), SP = Math.max(500, 190 * span), cols = {};
+    D.nodes.forEach(function (n) {
+      var a = B.dA[n.id], b = B.dB[n.id];
+      if (a == null || b == null || a + b > B.d + detour) return;
+      inView[n.id] = 1; view.push(n);
+      // spread each word along the line from the first word (left) to the second (right)
+      n.bt = -SP / 2 + SP * a / (a + b);
+      (cols[n.bt] = cols[n.bt] || []).push(n);
+    });
+    // one column per step; inside a column, words keep the order of the routes they lie on, so strands do not cross
+    var order = {}, o = 0;
+    B.paths.forEach(function (p) { p.forEach(function (n) { if (order[n.id] == null) order[n.id] = o++; }); });
+    Object.keys(cols).forEach(function (k) {
+      var c = cols[k].sort(function (x, y) { return (order[x.id] == null ? 1e6 + (x.rank || 0) : order[x.id]) - (order[y.id] == null ? 1e6 + (y.rank || 0) : order[y.id]); });
+      var gap = Math.max(60, Math.min(150, 520 / c.length));
+      c.forEach(function (n, i) { n.x = n.bt; n.y = (i - (c.length - 1) / 2) * gap; n.vx = n.vy = 0; });
+    });
+    B.a.x = -SP / 2; B.a.y = 0; B.b.x = SP / 2; B.b.y = 0;
+  } else if (mode === 'all' || !current) {
     D.nodes.forEach(function (n) { inView[n.id] = 1; view.push(n); });
   } else {
     var q = [current]; inView[current.id] = 1; level[current.id] = 0;
@@ -398,6 +517,8 @@ function buildView(recenter) {
   for (var w = 0; w < warm; w++) step();
   alpha = Math.max(alpha, .12);
   document.getElementById('depthWrap').style.display = mode === 'local' && current ? 'flex' : 'none';
+  document.getElementById('detourWrap').style.display = mode === 'bridge' ? 'flex' : 'none';
+  if (mode === 'bridge') { camTo = { x: 0, y: 0, k: fitAll(), follow: 0 }; if (!started) { cam.x = 0; cam.y = 0; cam.k = camTo.k; started = true; } return; }
   if (recenter && current) camTo = { x: current.x, y: current.y, k: mode === 'all' ? Math.max(cam.k, 1.1) : fitZoom(), follow: 70 };
   else if (mode === 'all' && !current) camTo = { x: 0, y: 0, k: fitAll(), follow: 0 };
   if (!started && camTo) { cam.x = camTo.x; cam.y = camTo.y; cam.k = camTo.k; started = true; }
@@ -442,9 +563,13 @@ function step() {
     a.vx += dx * f; a.vy += dy * f; b.vx -= dx * f; b.vy -= dy * f;
   }
   var g = mode === 'all' ? .012 : .02, cx = mode === 'local' && current ? current.x : 0, cy = mode === 'local' && current ? current.y : 0;
+  var br = mode === 'bridge' && bridge;
   for (i = 0; i < n; i++) {
     a = view[i];
-    a.vx += (cx - a.x) * g * alpha; a.vy += (cy - a.y) * g * alpha;
+    if (br) {
+      if (a === bridge.a || a === bridge.b) { a.vx = a.vy = 0; continue; }
+      a.vx = 0; a.x = a.bt; a.vy += (0 - a.y) * .004 * alpha;
+    } else { a.vx += (cx - a.x) * g * alpha; a.vy += (cy - a.y) * g * alpha; }
     if (a === drag) { a.vx = a.vy = 0; continue; }
     a.vx *= .82; a.vy *= .82;
     a.x += Math.max(-30, Math.min(30, a.vx)); a.y += Math.max(-30, Math.min(30, a.vy));
@@ -474,7 +599,7 @@ function tick() {
   requestAnimationFrame(tick);
 }
 
-function radius(n) { return (n === current ? 9 : 3.5 + Math.min(7, Math.sqrt(n.links.length) * 1.5)); }
+function radius(n) { return (n === current || (mode === 'bridge' && bridge && n === bridge.b) ? 9 : 3.5 + Math.min(7, Math.sqrt(n.links.length) * 1.5)); }
 function sx(x) { return (x - cam.x) * cam.k + W / 2; }
 function sy(y) { return (y - cam.y) * cam.k + H / 2; }
 
@@ -498,9 +623,10 @@ function draw() {
   for (i = 0; i < viewEdges.length; i++) {
     e = viewEdges[i];
     var lit = near && (e.a === focus || e.b === focus);
-    ctx.globalAlpha = near ? (lit ? .95 : .07) : (mode === 'all' ? .22 : .55);
+    var onB = mode === 'bridge' && bridge && bridgeEdge(e);
+    ctx.globalAlpha = near ? (lit ? .95 : .07) : (mode === 'all' ? .22 : onB ? .95 : .4);
     ctx.strokeStyle = REL_COLOR[e.rel];
-    ctx.lineWidth = lit ? 2 : 1;
+    ctx.lineWidth = lit ? 2 : onB ? 3 : 1;
     ctx.beginPath(); ctx.moveTo(sx(e.a.x), sy(e.a.y)); ctx.lineTo(sx(e.b.x), sy(e.b.y)); ctx.stroke();
   }
   var labelAll = mode === 'local' ? view.length < 140 || cam.k > 1.2 : cam.k > 1.5;
@@ -514,10 +640,11 @@ function draw() {
     ctx.globalAlpha = dimmed ? .16 : 1;
     ctx.fillStyle = POS_COLOR[n.pos];
     ctx.beginPath(); ctx.arc(x, y, r, 0, 6.2832); ctx.fill();
-    if (n === current) { ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, r + 3, 0, 6.2832); ctx.stroke(); }
-    var show = n === current || n === hover || (near && near[n.id]) || (labelAll && !dimmed) || (mode === 'all' && !near && n.links.length >= 9 && cam.k > .55);
+    var endB = mode === 'bridge' && bridge && (n === bridge.a || n === bridge.b);
+    if (n === current || endB) { ctx.strokeStyle = endB ? cv('accent') : '#fff'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, r + 3, 0, 6.2832); ctx.stroke(); }
+    var show = mode === 'bridge' || n === current || n === hover || (near && near[n.id]) || (labelAll && !dimmed) || (mode === 'all' && !near && n.links.length >= 9 && cam.k > .55);
     if (show) {
-      var big = n === current || n === hover;
+      var big = n === current || n === hover || endB;
       ctx.font = (big ? '600 15px ' : '12px ') + font;
       ctx.fillStyle = big ? '#ffffff' : '#d5d2c8';
       ctx.fillText(L.display(n), x, y + r + 3);
@@ -562,6 +689,7 @@ canvas.addEventListener('wheel', function (ev) {
 }, { passive: false });
 
 function setMode(m) {
+  if (mode === 'bridge' && m !== 'bridge') { bridge = null; if (current) { try { location.hash = lang + ':' + encodeURIComponent(current.id); } catch (e) {} renderPanel(); } }
   mode = m;
   document.getElementById('modeLocal').className = m === 'local' ? 'on' : '';
   document.getElementById('modeAll').className = m === 'all' ? 'on' : '';
@@ -571,6 +699,13 @@ function setMode(m) {
 }
 document.getElementById('modeLocal').onclick = function () { setMode('local'); };
 document.getElementById('modeAll').onclick = function () { setMode('all'); };
+document.querySelectorAll('#detourWrap button').forEach(function (b) {
+  b.onclick = function () {
+    detour = +b.getAttribute('data-d');
+    document.querySelectorAll('#detourWrap button').forEach(function (x) { x.className = x === b ? 'on' : ''; });
+    if (bridge) buildView(true);
+  };
+});
 document.querySelectorAll('#depthWrap button').forEach(function (b) {
   b.onclick = function () {
     depth = +b.getAttribute('data-d');
@@ -762,21 +897,22 @@ if (false) { // read-only gallery copy: Add with Claude removed
 
 // ---------- start ----------
 resize();
-var startLang = params.get('lang'), startId = null, wantAbout = location.hash === '#about';
+var startLang = params.get('lang'), startId = null, startId2 = null, wantAbout = location.hash === '#about';
 if (!wantAbout && location.hash.length > 1) {
   var hv = '';
   try { hv = decodeURIComponent(location.hash.slice(1)); } catch (e) {}
   var hm = /^([a-z]{2}):(.+)$/.exec(hv);
   if (hm && ORDER.indexOf(hm[1]) >= 0) { if (!startLang || startLang === hm[1]) { startLang = hm[1]; startId = hm[2]; } }
+  if (startId && startId.indexOf('~') > 0) { startId2 = startId.split('~')[1]; startId = startId.split('~')[0]; }
   else startId = hv; // an old French Word Web link: #être|v
 }
 if (ORDER.indexOf(startLang) < 0) startLang = load('lang');
 if (ORDER.indexOf(startLang) < 0) startLang = 'fr';
-setLang(startLang, { id: startId, q: params.get('q'), about: wantAbout });
+setLang(startLang, { id: startId, id2: startId2, q: params.get('q'), about: wantAbout });
 window.PWWdebug = {
   about: showAbout, go: go, find: find, setLang: setLang, jump: jump,
-  byId: function () { return byId; }, S: S,
-  state: function () { return { lang: lang, status: ST && ST.status, current: current && current.id, view: view.length, edges: viewEdges.length, mode: mode, history: history.length, cross: !!CROSS, sec: document.body.classList.contains('nosec') }; }
+  byId: function () { return byId; }, S: S, bridge: function () { return bridge; }, startBridge: startBridge,
+  state: function () { return { lang: lang, status: ST && ST.status, current: current && current.id, view: view.length, edges: viewEdges.length, mode: mode, bridge: bridge && { a: bridge.a.id, b: bridge.b.id, d: bridge.d, count: bridge.count, path: bridge.paths[0] && bridge.paths[0].map(function (n) { return n.id; }) }, history: history.length, cross: !!CROSS, sec: document.body.classList.contains('nosec') }; }
 };
 requestAnimationFrame(tick);
 })();
