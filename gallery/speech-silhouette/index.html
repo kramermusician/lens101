@@ -99,7 +99,7 @@
 <div id="caption"></div>
 <div id="hud">
   <b>Languages</b> E English · F French · S Spanish · O Portuguese · I Italian · J Japanese · C Chinese · K Korean · T Thai · L next<br>
-  <b>R</b> record · <b>⌘,</b> settings · <b>G</b> target sentence · <b>X</b> effect off/on (plain camera) · <b>Z</b> explode · <b>⇧X</b> reset target · <b>⇧T</b> type text<br>
+  <b>R</b> record · <b>⌘,</b> settings · <b>G</b> target sentence · <b>X</b> effect off/on (plain camera) · <b>W</b> whirl · <b>Z</b> explode · <b>⇧X</b> reset target · <b>⇧T</b> type text<br>
   <b>⇧C</b> caption · <b>V</b> camera · <b>⇧S</b> strings · <b>↑↓</b> text size (double tap = big jump) · <b>←→</b> text effect · <b>[ ]</b> silhouette threshold<br>
   <b>⇧P</b> save snapshot · <b>⇧F</b> fullscreen · <b>H</b> this help<br>
   <b>⇧L</b> lyrics: paste a song, lines follow your voice · <b>Space / PgDn</b> next line · <b>PgUp</b> back · <b>Home</b> first line · <b>P</b> puzzle · <b>B</b> line banner
@@ -803,6 +803,7 @@ function draw(t) {
   ctx.fillRect(0, 0, W, H);
   if (!mask) return;
   if (boomPending) beginCapture();
+  else if (whirlT0) beginWhirl(t);
 
   const vw = video.videoWidth, vh = video.videoHeight;
   const sc = Math.max(W / vw, H / vh), ox = (W - vw * sc) / 2, oy = (H - vh * sc) / 2;
@@ -859,6 +860,7 @@ function draw(t) {
   if (showStrings) drawStrings(t, vw, vh, sc, ox, oy, src);
   if (banner) drawBannerText(t, cw, ch);          // the line itself sits on top of the strings so they never cross it
   endCapture();
+  endWhirl();
   if (pz) drawPuzzle(t);                          // after the strings, before the burned-in caption
   if (recorder && recCaption && showCaption && !(lyOn && bannerOn && lnShown)) drawCaption();
 }
@@ -1402,6 +1404,53 @@ function renderBoom(t, dt) {
     drawParticles(1 - k, k);
   } else { boom = null; draw(t); }
 }
+// ---------- whirl (W) ----------
+// every letter on screen spins two full turns, each one clockwise or counter-clockwise at random,
+// slightly out of step with its neighbours; the drawing stays live while it spins
+const WHIRL_MS = 750, WHIRL_STAGGER = 200;
+let whirlT0 = 0, whirlSeed = 0, whirlFill = null;
+function whirl() {
+  if (fxOff) { toast("Effect is off (X)"); return; }
+  whirlT0 = performance.now(); whirlSeed = Math.random() * 1e9 | 0;
+}
+function whirlHash(x, y) {
+  let h = (Math.round(x) * 73856093) ^ (Math.round(y) * 19349663) ^ whirlSeed;
+  h = Math.imul(h ^ (h >>> 15), 2246822507); h ^= h >>> 13;
+  return (h >>> 0) / 4294967296;
+}
+function beginWhirl(now) {
+  const age = now - whirlT0;
+  if (age > WHIRL_MS + WHIRL_STAGGER) { whirlT0 = 0; return; }
+  whirlFill = ctx.fillText;
+  ctx.fillText = function (text, x, y) {
+    const m = this.getTransform(), align = this.textAlign, base = this.textBaseline;
+    const glyphs = [];
+    for (const ch of text) { if (MARK.test(ch) && glyphs.length) glyphs[glyphs.length - 1] += ch; else glyphs.push(ch); }
+    const fs = parseFloat(/([\d.]+)px/.exec(this.font)?.[1]) || fontSize;
+    const adv = glyphs.length > 1 ? charW * fs / fontSize : 0;
+    let gx = align === "center" ? x - (glyphs.length - 1) * adv / 2 : align === "left" && glyphs.length > 1 ? x + adv / 2 : x;
+    const single = glyphs.length === 1 && align !== "center";
+    if (single) gx = x + this.measureText(glyphs[0]).width / 2;
+    const gy = base === "top" ? y + fs * 0.55 : y;
+    this.textAlign = "center"; this.textBaseline = "middle";
+    for (const g of glyphs) {
+      if (g !== " ") {
+        const r = whirlHash(gx, gy), k = Math.min(1, Math.max(0, (age - r * WHIRL_STAGGER) / WHIRL_MS));
+        const e = k * k * (3 - 2 * k), a = (r < 0.5 ? -1 : 1) * 4 * Math.PI * e;
+        const cs = Math.cos(a), sn = Math.sin(a);
+        this.setTransform(m.a * cs + m.c * sn, m.b * cs + m.d * sn, m.c * cs - m.a * sn, m.d * cs - m.b * sn,
+          m.a * gx + m.c * gy + m.e, m.b * gx + m.d * gy + m.f);
+        whirlFill.call(this, g, 0, 0);
+      }
+      gx += adv;
+    }
+    this.setTransform(m); this.textAlign = align; this.textBaseline = base;
+  };
+}
+function endWhirl() {
+  if (!whirlFill) return;
+  ctx.fillText = whirlFill; whirlFill = null;
+}
 function explode() {
   if (boom) return;
   boomPending = true;
@@ -1645,6 +1694,7 @@ addEventListener("keydown", e => {
   else if (k === "r") toggleRecord();
   else if (k === "x" && !e.shiftKey) { fxOff = !fxOff; toast(fxOff ? "Effect off (X to bring it back)" : "Effect on"); }
   else if (k === "z") explode();
+  else if (k === "w" && !e.shiftKey) whirl();
   else if (k === "x" && lyOn) { lyGo(0); toast("Back to line 1"); }
   else if (k === "x") { if (target) { setCurrent(""); setTarget(target); toast("Target reset, try again"); } }
   else if (k === "p" && e.shiftKey) snapshot();
