@@ -31,7 +31,10 @@
   #toast { position:fixed; top:14px; left:50%; transform:translateX(-50%); font-size:13px; color:#ccc; opacity:0; transition:opacity .4s; pointer-events:none; }
   #gear { position:fixed; top:10px; right:14px; padding:4px 8px; background:rgba(0,0,0,.45); border-radius:8px; color:#aaa; font-size:20px; z-index:8; }
   #gear:hover { color:#ccc; }
-  #rec { position:fixed; top:12px; right:56px; font:600 13px -apple-system, Helvetica, sans-serif; color:#e5484d; display:none; }
+  #recBtn { position:fixed; top:10px; right:58px; padding:5px 12px; background:rgba(0,0,0,.45); border:1px solid #e5484d; border-radius:8px;
+    color:#ff8a8d; font:600 14px -apple-system, Helvetica, sans-serif; z-index:8; cursor:pointer; }
+  #recBtn:hover { background:rgba(229,72,77,.25); }
+  #rec { position:fixed; top:14px; right:160px; font:600 13px -apple-system, Helvetica, sans-serif; color:#e5484d; display:none; }
   #rec.on { display:block; }
   #rec i { display:inline-block; width:10px; height:10px; border-radius:50%; background:#e5484d; margin-right:6px; vertical-align:-1px; animation:blink 1s steps(2) infinite; }
   @keyframes blink { 50% { opacity:.2; } }
@@ -125,6 +128,7 @@
 </div>
 <div id="toast"></div>
 <button id="gear" title="Settings (⌘,)">⚙</button>
+<button id="recBtn" title="Record (R)">● Record</button>
 <div id="rec"><i></i><span>REC 0:00</span></div>
 <div id="settings">
   <h2>Settings <span>⌘, or Esc to close</span></h2>
@@ -1661,13 +1665,13 @@ function toggleRecord() {
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 10000);
     recorder = null;
-    $("#rec").classList.remove("on");
+    $("#rec").classList.remove("on"); $("#recBtn").textContent = "● Record";
     updateCaption();
     toast("Recording saved to Downloads");
   };
   recorder.start(1000);
   recStartT = Date.now();
-  $("#rec").classList.add("on");
+  $("#rec").classList.add("on"); $("#recBtn").textContent = "■ Stop";
   updateCaption();
   toast(recAudio && at ? "Recording with sound" : "Recording (no sound)");
 }
@@ -1712,7 +1716,8 @@ function openSettings() {
 }
 function closeSettings() { settingsEl.classList.remove("open"); document.activeElement?.blur(); }
 function toggleSettings() { settingsEl.classList.contains("open") ? closeSettings() : openSettings(); }
-$("#gear").onclick = toggleSettings;
+$("#gear").onclick = e => { e.currentTarget.blur(); toggleSettings(); };
+$("#recBtn").onclick = e => { e.currentTarget.blur(); toggleRecord(); };   // recording never depends on the keyboard
 $("#setClose").onclick = closeSettings;
 navigator.mediaDevices?.addEventListener?.("devicechange", () => { if (settingsEl.classList.contains("open")) refreshDevices(); });
 $("#setMic").onchange = async e => {
