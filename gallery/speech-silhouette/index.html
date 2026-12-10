@@ -102,7 +102,7 @@
 <div id="caption"></div>
 <div id="hud">
   <b>Languages</b> E English · F French · S Spanish · O Portuguese · I Italian · J Japanese · C Chinese · K Korean · T Thai · L next<br>
-  <b>R</b> record · <b>⌘,</b> settings · <b>G</b> target sentence · <b>X</b> effect off/on (plain camera) · <b>W</b> whirl · <b>Z</b> explode · <b>M</b> body swap (camera background, body made of text) · <b>⇧X</b> reset target · <b>⇧T</b> type text<br>
+  <b>R</b> record · <b>⌘,</b> settings · <b>G</b> target sentence · <b>X</b> effect off/on (plain camera) · <b>W</b> whirl · <b>Z</b> explode · <b>M</b> body swap (camera background, body made of text) · <b>⇧X</b> reset target · <b>⇧T</b> type text (locked until ⇧T again)<br>
   <b>⇧C</b> caption · <b>V</b> camera · <b>⇧S</b> strings · <b>↑↓</b> text size (double tap = big jump) · <b>←→</b> text effect · <b>[ ]</b> silhouette threshold<br>
   <b>⇧P</b> save snapshot · <b>⇧F</b> fullscreen · <b>⇧H</b> hand mode (text only on your hands) · <b>⇧O</b> only strings · <b>Esc</b> back to whole body · <b>H</b> this help<br>
   <b>⇧L</b> lyrics: paste a song, lines follow your voice · <b>Space / PgDn</b> next line · <b>PgUp</b> back · <b>Home</b> first line · <b>P</b> puzzle · <b>B</b> line banner
@@ -227,6 +227,7 @@ let showCaption = true, showStrings = false;   // fingertip strings start off (K
 let lang = "en-US";
 let HI = 0.55;
 let current = "This is my silhouette", interimPart = "";
+let pinned = null;   // ⇧T text: locked until ⇧T again, speech can't replace it (Kramer, 2026-12-10)
 let births = new Float64Array(current.length);   // when each char of `current` appeared
 let target = null, targetChars = [], targetHit = [], nailedShown = false;
 let segmenter, handLM;
@@ -270,6 +271,7 @@ try {
   const saved = JSON.parse(localStorage.getItem("speech-silhouette") || "{}");
   if (saved.fontSize) fontSize = saved.fontSize;
   if (saved.camBg) camBg = true;
+  if (typeof saved.pinned === "string" && saved.pinned.trim()) { pinned = current = saved.pinned; births = new Float64Array(current.length); }
   if (saved.handMode) handMode = true;
   else if (saved.stringsOnly) stringsOnly = true;
   if (typeof saved.showCaption === "boolean") showCaption = saved.showCaption;
@@ -289,7 +291,7 @@ function savePrefs() {
   try {
     localStorage.setItem("speech-silhouette",
       JSON.stringify({ fontSize, camBg, effect, micId, camId, speechFollows, recAudio, recCaption, bigShare,
-        showCaption, showStrings, pip: pipOn, HI, lang, handMode, stringsOnly }));
+        showCaption, showStrings, pip: pipOn, HI, lang, handMode, stringsOnly, pinned }));
   } catch {}
 }
 
@@ -635,7 +637,8 @@ function startSpeech() {
       if (r.isFinal) fin += r[0].transcript; else interim += r[0].transcript;
     }
     interim = interim.trim(); fin = fin.trim();
-    if (interim) setCurrent(interim);           // words appear live as you speak
+    if (pinned) {}                              // typed text is locked: speech still drives lyrics, never the text
+    else if (interim) setCurrent(interim);      // words appear live as you speak
     else if (fin) setCurrent(fin);
     interimPart = "";
   };
@@ -1776,7 +1779,10 @@ $("#entryInput").addEventListener("keydown", e => {
   else if (e.key === "Enter") {
     const v = e.target.value;
     if (entryMode === "target") { setCurrent(""); setTarget(v); toast(target ? "Target set" : "Target cleared"); }
-    else if (v.trim()) setCurrent(v);
+    else if (v.trim()) {
+      pinned = v; setCurrent(v); savePrefs();
+      toast("Text locked. Speech won't change it. ⇧T to go back to live speech");
+    }
     closeEntry();
   }
 });
@@ -1844,6 +1850,9 @@ addEventListener("keydown", e => {
   else if (k === "]") { HI = Math.min(0.9, +(HI + 0.05).toFixed(2)); savePrefs(); toast(`Threshold ${HI} (tighter)`); }
   else if (k === "[") { HI = Math.max(0.2, +(HI - 0.05).toFixed(2)); savePrefs(); toast(`Threshold ${HI} (looser)`); }
   else if (k === "f") { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen(); }
+  else if (k === "t" && pinned) {
+    pinned = null; savePrefs(); toast("Live speech: what you say fills the body again");
+  }
   else if (k === "t") { e.preventDefault(); openEntry("text"); }
   else if (k === "g") { e.preventDefault(); openEntry("target"); }
   else if (k === "r") toggleRecord();
