@@ -131,22 +131,45 @@
     return mctx.measureText(str).width;
   }
 
-  // One line of words across one row: each starts under its chord, or just after the words before it
-  // when those run long. The whole row steps down a size until it fits, then squeezes as a last resort.
+  // One verse's words across one row. Each box stays under its chord and fits the room before the next
+  // chord: the row steps down a size, then a box that still runs long wraps onto more lines under its
+  // chord. Only a single word wider than its whole room pushes the next box along. Returns lines used.
+  function wrapIn(text, w, fs) {
+    const words = text.split(' '), lines = [];
+    let cur = '';
+    for (const wd of words) {
+      const t = cur ? cur + ' ' + wd : wd;
+      if (cur && textW(t, fs) > w) { lines.push(cur); cur = wd; } else cur = t;
+    }
+    if (cur) lines.push(cur);
+    return lines;
+  }
   function drawWordRow(svg, items, y, end) {
     items.sort((a, b) => a.x - b.x);
-    let fs, xs, px;
-    for (fs of [LYR_FS, 13, 12, 11]) {
-      px = -Infinity;
-      xs = items.map((it) => { const w = textW(it.text, fs); const x = Math.max(it.x, px + fs * 0.45); px = x + w; return { x, w }; });
-      if (px <= end) break;
+    const room = (it, i) => Math.max(24, Math.min(it.w, (i + 1 < items.length ? items[i + 1].x - 5 : end) - it.x));
+    let fs = null, wrap = false;
+    for (const f of [LYR_FS, 13, 12]) {
+      if (items.every((it, i) => textW(it.text, f) <= room(it, i))) { fs = f; break; }
     }
-    const start = xs[0].x, k = px > end ? (end - start) / (px - start) : 1;
-    items.forEach((it, i) => {
-      const t = el('text', { x: (start + (xs[i].x - start) * k).toFixed(1), y, class: it.sel ? 'lyric sel' : 'lyric', 'font-size': fs, ...it.a }, svg);
-      if (k < 1) { t.setAttribute('textLength', (xs[i].w * k).toFixed(1)); t.setAttribute('lengthAdjust', 'spacingAndGlyphs'); }
-      t.textContent = it.text;
-    });
+    if (fs === null) { fs = 12; wrap = true; }
+    const gap = fs + 3;
+    const laid = items.map((it, i) => (wrap ? wrapIn(it.text, room(it, i), fs) : [it.text]));
+    const nLines = Math.max(1, ...laid.map((l) => l.length));
+    for (let ln = 0; ln < nLines; ln++) {
+      let px = -Infinity;
+      items.forEach((it, i) => {
+        const str = laid[i][ln];
+        if (!str) return;
+        const w = textW(str, fs);
+        let x = Math.max(it.x, px + fs * 0.45);
+        if (x + w > end) x = Math.max(it.x, end - w);
+        px = x + w;
+        const t = el('text', { x: x.toFixed(1), y: y + ln * gap, class: it.sel ? 'lyric sel' : 'lyric', 'font-size': fs, ...it.a }, svg);
+        if (x + w > end + 1) { t.setAttribute('textLength', Math.max(10, end - x).toFixed(1)); t.setAttribute('lengthAdjust', 'spacingAndGlyphs'); }
+        t.textContent = str;
+      });
+    }
+    return { lines: nLines, gap };
   }
 
   // One verse's words as pieces in time: each starts where its chord lands (plus any nudge) and runs to the next piece.
@@ -294,8 +317,8 @@
     const rowEnd = (sys) => barX((Math.min(nBars, (sys + 1) * bpl) - 1) % bpl) + barW - 4;
     const xTick = (t) => { const bar = Math.floor(t / BT); return xAt(bar, t - bar * BT) - 1; };
     const chordAt = (t) => { let ci = 0; while (ci + 1 < b.events.length && b.events[ci + 1] <= t) ci++; return ci; };
+    const verseRows = [];
     sets.forEach((set, r) => {
-      const y = LYR_Y + r * LYR_GAP;
       const rows = {};
       lyricPieces(set, b, BT, mi.beatTicks).forEach((p, k) => {
         const text = (k === 0 && sets.length > 1 ? `${r + 1}. ` : '') + p.text + (p.hy ? ' -' : '');
@@ -320,10 +343,20 @@
           if (!take.length) return;
           const sel = !!(opts.selWord && opts.selWord.key === b.key && opts.selWord.v === set.v && opts.selWord.ci === p.ci);
           const a = { ...data(chordAt(Math.max(p.s, g.sys * bpl * BT))), 'data-lv': set.v, 'data-lci': p.ci };
-          (rows[g.sys] = rows[g.sys] || []).push({ x: g.x1, text: take.join(' '), sel, a });
+          (rows[g.sys] = rows[g.sys] || []).push({ x: g.x1, w: g.w, text: take.join(' '), sel, a });
         });
       });
-      for (const sys in rows) drawWordRow(svgs[sys], rows[sys], y, rowEnd(+sys));
+      verseRows.push(rows);
+    });
+    // stack the verses on each line of the chart; a verse that wrapped pushes the next one down
+    svgs.forEach((svg, sys) => {
+      if (!sets.length) return;
+      let y = LYR_Y;
+      verseRows.forEach((rows) => {
+        if (rows[sys]) { const r = drawWordRow(svg, rows[sys], y, rowEnd(sys)); y += (r.lines - 1) * r.gap; }
+        y += LYR_GAP;
+      });
+      svg.setAttribute('viewBox', `0 0 ${W} ${Math.max(SYS_H, y - LYR_GAP + 9)}`);
     });
 
     if (opts.mode === 'slash') {
