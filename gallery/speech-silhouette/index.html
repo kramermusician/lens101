@@ -29,7 +29,7 @@
   #hud { position:fixed; top:14px; left:16px; font-size:12px; line-height:1.7; color:#777; transition:opacity 1s; pointer-events:none; }
   #hud b { color:#bbb; font-weight:400; }
   #toast { position:fixed; top:14px; left:50%; transform:translateX(-50%); font-size:13px; color:#ccc; opacity:0; transition:opacity .4s; pointer-events:none; }
-  #gear { position:fixed; top:10px; right:14px; padding:4px 8px; background:none; color:#555; font-size:20px; z-index:4; }
+  #gear { position:fixed; top:10px; right:14px; padding:4px 8px; background:rgba(0,0,0,.45); border-radius:8px; color:#aaa; font-size:20px; z-index:8; }
   #gear:hover { color:#ccc; }
   #rec { position:fixed; top:12px; right:56px; font:600 13px -apple-system, Helvetica, sans-serif; color:#e5484d; display:none; }
   #rec.on { display:block; }
@@ -101,7 +101,7 @@
   <b>Languages</b> E English · F French · S Spanish · O Portuguese · I Italian · J Japanese · C Chinese · K Korean · T Thai · L next<br>
   <b>R</b> record · <b>⌘,</b> settings · <b>G</b> target sentence · <b>X</b> effect off/on (plain camera) · <b>W</b> whirl · <b>Z</b> explode · <b>M</b> body swap (camera background, body made of text) · <b>⇧X</b> reset target · <b>⇧T</b> type text<br>
   <b>⇧C</b> caption · <b>V</b> camera · <b>⇧S</b> strings · <b>↑↓</b> text size (double tap = big jump) · <b>←→</b> text effect · <b>[ ]</b> silhouette threshold<br>
-  <b>⇧P</b> save snapshot · <b>⇧F</b> fullscreen · <b>⇧H</b> hand mode (text only on your hands) · <b>⇧O</b> only strings · <b>H</b> this help<br>
+  <b>⇧P</b> save snapshot · <b>⇧F</b> fullscreen · <b>⇧H</b> hand mode (text only on your hands) · <b>⇧O</b> only strings · <b>Esc</b> back to whole body · <b>H</b> this help<br>
   <b>⇧L</b> lyrics: paste a song, lines follow your voice · <b>Space / PgDn</b> next line · <b>PgUp</b> back · <b>Home</b> first line · <b>P</b> puzzle · <b>B</b> line banner
 </div>
 <div id="lyLine"></div>
@@ -138,6 +138,8 @@
   <label for="setLang">Listening language</label>
   <select id="setLang"></select>
   <hr>
+  <label for="setWhere">Text goes on (⇧H hands, ⇧O strings)</label>
+  <select id="setWhere"><option value="body">Whole body</option><option value="hands">Hands only</option><option value="strings">Strings between fingertips only</option></select>
   <label for="setFx">Text effect</label>
   <select id="setFx"></select>
   <label for="setSize">Text size <span id="sizeVal"></span></label>
@@ -1688,6 +1690,7 @@ async function refreshDevices() {
 }
 function syncSettings() {
   fillSelect($("#setLang"), LANG_OPTS, lang);
+  $("#setWhere").value = handMode ? "hands" : stringsOnly ? "strings" : "body";
   fillSelect($("#setFx"), EFFECTS.map((f, i) => [i, f.name]), effect);
   $("#setSize").value = fontSize; $("#sizeVal").textContent = fontSize;
   $("#setHi").value = HI; $("#hiVal").textContent = HI;
@@ -1722,6 +1725,18 @@ $("#setCam").onchange = async e => {
   try { await openCamera(camId); toast("Camera changed"); } catch (err) { toast("Couldn't open that camera"); }
 };
 $("#setLang").onchange = e => setLang(e.target.value);
+// a menu or checkbox lets go of the keyboard once it's changed, so shortcuts work straight away
+settingsEl.addEventListener("change", e => { if (e.target.tagName !== "INPUT" || e.target.type !== "text") e.target.blur(); });
+// a click anywhere outside settings also takes the keyboard back
+addEventListener("pointerdown", e => {
+  const a = document.activeElement;
+  if (a && a !== document.body && !settingsEl.contains(e.target) && !a.closest?.("#lyrics, #entry")) a.blur();
+}, true);
+$("#setWhere").onchange = e => {
+  const v = e.target.value;
+  if (v === "hands") setHandMode(true); else if (v === "strings") setStringsOnly(true);
+  else { handMode = stringsOnly = false; savePrefs(); toast("Text on the whole body"); }
+};
 $("#setFx").onchange = e => { effect = +e.target.value; savePrefs(); };
 $("#setSize").oninput = e => { fontSize = +e.target.value; $("#sizeVal").textContent = fontSize; setFont(); savePrefs(); };
 $("#setHi").oninput = e => { HI = +e.target.value; $("#hiVal").textContent = HI; savePrefs(); };
@@ -1771,7 +1786,23 @@ addEventListener("keydown", e => {
   if ((e.metaKey || e.ctrlKey) && e.key === ",") { e.preventDefault(); toggleSettings(); return; }
   if (e.key === "Escape" && settingsEl.classList.contains("open")) { closeSettings(); return; }
   if (e.metaKey || e.ctrlKey || entryMode || lyOpen()) return;
-  if (/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) return;   // let the panel's controls use the keys
+  // Only typing boxes keep the keyboard. A menu, checkbox or slider that still has focus (the settings panel slides
+  // off-screen but focus can stay inside it) used to swallow every shortcut, and letters picked menu options instead:
+  // typing S in "Text goes on" chose Strings only, and nothing could switch it back (2026-12-10). Now the control lets
+  // go and the key works as a shortcut; with settings open, arrows, space, Enter and Tab still work the control.
+  const tag = e.target.tagName, typing = tag === "TEXTAREA" || (tag === "INPUT" && /^(text|number|search|)$/.test(e.target.type));
+  if (typing) return;
+  if (tag === "SELECT" || tag === "INPUT" || tag === "BUTTON") {
+    if (settingsEl.classList.contains("open") && /^(Arrow|Enter$| $|Tab$)/.test(e.key)) return;
+    e.preventDefault(); e.target.blur();
+  }
+  if (e.key === "Escape") {                       // panic key: back to the plain whole-body silhouette
+    if (handMode || stringsOnly || fxOff || pz) {
+      handMode = stringsOnly = false; fxOff = false; if (pz) puzzleToggle();
+      savePrefs(); toast("Back to whole body");
+    }
+    return;
+  }
   const k = e.key.toLowerCase();
   if (k === ",") { toggleSettings(); return; }
   if (e.shiftKey && k === "l") { e.preventDefault(); openLyrics(); return; }
