@@ -217,7 +217,7 @@ let W = 0, H = 0;
 
 // ---------- settings / state ----------
 let fontSize = 13, charW = 8, cellH = 14;
-let showCaption = true, showStrings = true;
+let showCaption = true, showStrings = false;   // fingertip strings start off (Kramer, 2026-12-10); Shift+S turns them on
 let lang = "en-US";
 let HI = 0.55;
 let current = "This is my silhouette", interimPart = "";
@@ -257,12 +257,17 @@ const EFFECTS = [
 ];
 let effect = 0;
 let lastArrow = { key: "", t: 0 };
-let camBg = false;   // M: body swap, the real camera stays behind and only the body becomes text
+let camBg = false, pipOn = true;   // M: body swap, the real camera stays behind and only the body becomes text
 let micId = "", camId = "", speechFollows = true, recAudio = true, recCaption = true, bigShare = 15;
 try {
   const saved = JSON.parse(localStorage.getItem("speech-silhouette") || "{}");
   if (saved.fontSize) fontSize = saved.fontSize;
   if (saved.camBg) camBg = true;
+  if (typeof saved.showCaption === "boolean") showCaption = saved.showCaption;
+  if (typeof saved.showStrings === "boolean") showStrings = saved.showStrings;
+  if (typeof saved.pip === "boolean") pipOn = saved.pip;
+  if (saved.HI >= 0.2 && saved.HI <= 0.9) HI = saved.HI;
+  if (LANG_NAMES[saved.lang]) lang = saved.lang;
   if (saved.effect >= 0 && saved.effect < EFFECTS.length) effect = saved.effect;
   if (saved.micId) micId = saved.micId;
   if (saved.camId) camId = saved.camId;
@@ -274,7 +279,8 @@ try {
 function savePrefs() {
   try {
     localStorage.setItem("speech-silhouette",
-      JSON.stringify({ fontSize, camBg, effect, micId, camId, speechFollows, recAudio, recCaption, bigShare }));
+      JSON.stringify({ fontSize, camBg, effect, micId, camId, speechFollows, recAudio, recCaption, bigShare,
+        showCaption, showStrings, pip: pipOn, HI, lang }));
   } catch {}
 }
 
@@ -595,6 +601,7 @@ function setLang(code) {
   $("#langFlash").classList.add("show");
   clearTimeout(flashTimer); flashTimer = setTimeout(() => $("#langFlash").classList.remove("show"), 1500);
   if ($("#setLang")) $("#setLang").value = code;
+  savePrefs();
   if (lyOn) { lyBuild(); lyGo(lyIdx); }          // re-tokenise for the new language
   else if (target) setTarget(target);
   if (rec && listening) { rec.lang = lang; micState(true); rec.stop(); }   // onend restarts with the new language
@@ -783,7 +790,8 @@ function drawRun(src, k, n, c0, row, x, y, now) {
       const s = styleAt(idx, now), c = c0 + j;
       const [r, g, b] = fx.cam ? camAt(c, row) : [0, 0, 0];
       ctx.globalAlpha = s === "miss" || s === "sep" ? 0.35 : 1;
-      ctx.fillStyle = s === "fresh" ? COL.fresh : s === "hit" && !fx.cam ? COL.hit : fx.cell(r, g, b, c, row, now);
+      // camera effects skip the yellow "just heard" flash so new letters take the camera colour at once (Kramer, 2026-12-10)
+      ctx.fillStyle = s === "fresh" && !fx.cam ? COL.fresh : s === "hit" && !fx.cam ? COL.hit : fx.cell(r, g, b, c, row, now);
       let glyph = src[idx];
       while (MARK.test(src[(idx + 1) % L]) && glyph.length < 6) { idx = (idx + 1) % L; glyph += src[idx]; }
       ctx.fillText(glyph, c * charW, y);
@@ -824,6 +832,8 @@ function backgroundAverage() {
   bgAvg = bgAvg ? bgAvg.map((v, j) => v + (now[j] - v) * 0.08) : now;
   return bgAvg;
 }
+// what goes behind a big word or the banner line: black normally, the room's colour in body swap
+function holeFill() { return camBg && bgAvg ? `rgb(${bgAvg[0] | 0},${bgAvg[1] | 0},${bgAvg[2] | 0})` : "#000"; }
 function drawCutout(vw, vh, sc, ox, oy, LO) {
   drawPlain();
   if (!mask) return;
@@ -1127,8 +1137,17 @@ function drawBanner(t, cw, ch, vw, vh, sc, ox, oy, LO) {
   const fx = fxNow(), k = Math.min(1, (t - ln.born) / 300);
   const blur = ctx.shadowBlur; ctx.shadowBlur = 0;
   // dim the small fill so the line reads first; the body keeps its whole shape
-  ctx.fillStyle = `rgba(0,0,0,${0.5 * k})`;
-  ctx.fillRect(0, 0, W, H);
+  if (camBg) {
+    // body swap: fade only the body toward the room colour, so the camera around it stays bright
+    ctx.save(); ctx.globalAlpha = 0.5 * k;
+    ctx.translate(W, 0); ctx.scale(-1, 1);
+    const vw = video.videoWidth, vh = video.videoHeight, sc = Math.max(W / vw, H / vh);
+    ctx.drawImage(mcv, (W - vw * sc) / 2, (H - vh * sc) / 2, vw * sc, vh * sc);
+    ctx.restore();
+  } else {
+    ctx.fillStyle = `rgba(0,0,0,${0.5 * k})`;
+    ctx.fillRect(0, 0, W, H);
+  }
   ctx.shadowBlur = blur;
 }
 function drawBannerText(t, cw, ch) {
@@ -1137,7 +1156,7 @@ function drawBannerText(t, cw, ch) {
   const fx = fxNow(), k = Math.min(1, (t - ln.born) / 300);
   const blur = ctx.shadowBlur; ctx.shadowBlur = 0;
   // clear each row of the line from its first letter to its last, spaces included, so no small text pokes between words
-  ctx.fillStyle = "#000";
+  ctx.fillStyle = holeFill();
   const spans = new Map();
   const dx = lay.dx || 0, dy = lay.dy || 0;
   for (const p of lay.glyphs) {
@@ -1155,7 +1174,7 @@ function drawBannerText(t, cw, ch) {
     const [R, G, B] = fx.cam ? camAt(cc, rr) : [0, 0, 0];
     const base = fx.cell ? fx.cell(R, G, B, cc, rr, t) : "#fff";
     ctx.globalAlpha = k * (st === "miss" ? 0.72 : 1);
-    ctx.fillStyle = st === "hit" && !fx.cam ? COL.hit : st === "fresh" ? COL.fresh : base;
+    ctx.fillStyle = st === "hit" && !fx.cam ? COL.hit : st === "fresh" && !fx.cam ? COL.fresh : base;
     ctx.fillText(p.g, p.x + dx + lay.bw / 2, p.y + dy + lay.bh * 0.06);
   }
   ctx.globalAlpha = 1;
@@ -1220,7 +1239,7 @@ function drawBigWords(t, inside, cw, ch, cols, rows, vw, vh, sc, ox, oy, LO) {
     placed.push({ x, y, w, h });
     used += glyphs.length * s * s;
     const blur = ctx.shadowBlur; ctx.shadowBlur = 0;
-    ctx.fillStyle = "#000"; ctx.fillRect(x, y, w, h);   // clear the small text underneath
+    ctx.fillStyle = holeFill(); ctx.fillRect(x, y, w, h);   // clear the small text underneath
     ctx.shadowBlur = blur;
     ctx.font = `${fontSize * s}px Menlo, ui-monospace, "SF Mono", "Apple SD Gothic Neo", "PingFang SC", monospace`;
     let at = wd.at;
@@ -1228,7 +1247,7 @@ function drawBigWords(t, inside, cw, ch, cols, rows, vw, vh, sc, ox, oy, LO) {
       const st = styleAt(at, t), cc = Math.min(cols - 1, c0 + j * s + (s >> 1)), rr = Math.min(rows - 1, r0 + (s >> 1));
       const [R, G, B] = fx.cam ? camAt(cc, rr) : [0, 0, 0];
       ctx.globalAlpha = st === "miss" || st === "sep" ? 0.45 : 1;
-      ctx.fillStyle = st === "fresh" ? COL.fresh : st === "hit" && !fx.cam ? COL.hit
+      ctx.fillStyle = st === "fresh" && !fx.cam ? COL.fresh : st === "hit" && !fx.cam ? COL.hit
         : fx.cell ? fx.cell(R, G, B, cc, rr, t) : COL[st] || COL.base;
       ctx.fillText(glyphs[j], x + j * gw, y + ch * s * 0.04);
       at += glyphs[j].length;
@@ -1281,7 +1300,7 @@ function curveText(p, q, src, startIdx, t, seed) {
       const ang = Math.atan2(pt.y - prev.y, pt.x - prev.x);
       const ci = ((idx % L) + L) % L, st = styleAt(ci, t);
       const fx = fxNow();
-      if ((st === "base" || st === "sep") && fx.cell) {
+      if ((st === "base" || st === "sep" || (st === "fresh" && fx.cam)) && fx.cell) {
         const c = Math.min(scols - 1, Math.max(0, pt.x / charW | 0)), r = Math.max(0, pt.y / cellH | 0);
         const [R, G, B] = fx.cam ? camAt(c, r) : [0, 0, 0];
         ctx.fillStyle = fx.cell(R, G, B, c, r, t);
@@ -1659,10 +1678,10 @@ $("#setCam").onchange = async e => {
 $("#setLang").onchange = e => setLang(e.target.value);
 $("#setFx").onchange = e => { effect = +e.target.value; savePrefs(); };
 $("#setSize").oninput = e => { fontSize = +e.target.value; $("#sizeVal").textContent = fontSize; setFont(); savePrefs(); };
-$("#setHi").oninput = e => { HI = +e.target.value; $("#hiVal").textContent = HI; };
-$("#setCaption").onchange = e => { showCaption = e.target.checked; updateCaption(); };
-$("#setPip").onchange = e => { video.style.display = e.target.checked ? "" : "none"; };
-$("#setStrings").onchange = e => { showStrings = e.target.checked; };
+$("#setHi").oninput = e => { HI = +e.target.value; $("#hiVal").textContent = HI; savePrefs(); };
+$("#setCaption").onchange = e => { showCaption = e.target.checked; updateCaption(); savePrefs(); };
+$("#setPip").onchange = e => { pipOn = e.target.checked; video.style.display = pipOn ? "" : "none"; savePrefs(); };
+$("#setStrings").onchange = e => { showStrings = e.target.checked; savePrefs(); };
 $("#setBanner").onchange = e => setBanner(e.target.checked);
 $("#setSpeechFollows").onchange = e => { speechFollows = e.target.checked; savePrefs(); restartSpeech(); };
 $("#setRecAudio").onchange = e => { recAudio = e.target.checked; savePrefs(); };
@@ -1717,10 +1736,10 @@ addEventListener("keydown", e => {
     if (e.key === "Home") { e.preventDefault(); lyGo(0); toast("Line 1"); return; }
   }
   if (!e.shiftKey && LANG_KEYS[k]) { setLang(LANG_KEYS[k]); return; }
-  if (k === "c") { showCaption = !showCaption; updateCaption(); }
-  else if (k === "v") { video.style.display = video.style.display === "none" ? "" : "none"; }
+  if (k === "c") { showCaption = !showCaption; updateCaption(); savePrefs(); }
+  else if (k === "v") { pipOn = !pipOn; video.style.display = pipOn ? "" : "none"; savePrefs(); }
   else if (k === "b") setBanner(!bannerOn);
-  else if (k === "s") { showStrings = !showStrings; toast(showStrings ? "Strings on" : "Strings off"); }
+  else if (k === "s") { showStrings = !showStrings; savePrefs(); toast(showStrings ? "Strings on" : "Strings off"); }
   else if (e.key === "ArrowUp" || e.key === "ArrowDown" || k === "+" || k === "=" || k === "-" || k === "_") {
     e.preventDefault();
     const up = e.key === "ArrowUp" || k === "+" || k === "=";
@@ -1735,8 +1754,8 @@ addEventListener("keydown", e => {
     effect = (effect + (e.key === "ArrowRight" ? 1 : -1) + EFFECTS.length) % EFFECTS.length;
     savePrefs(); toast(`Effect: ${EFFECTS[effect].name}  (${effect + 1}/${EFFECTS.length})`);
   }
-  else if (k === "]") { HI = Math.min(0.9, +(HI + 0.05).toFixed(2)); toast(`Threshold ${HI} (tighter)`); }
-  else if (k === "[") { HI = Math.max(0.2, +(HI - 0.05).toFixed(2)); toast(`Threshold ${HI} (looser)`); }
+  else if (k === "]") { HI = Math.min(0.9, +(HI + 0.05).toFixed(2)); savePrefs(); toast(`Threshold ${HI} (tighter)`); }
+  else if (k === "[") { HI = Math.max(0.2, +(HI - 0.05).toFixed(2)); savePrefs(); toast(`Threshold ${HI} (looser)`); }
   else if (k === "f") { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen(); }
   else if (k === "t") { e.preventDefault(); openEntry("text"); }
   else if (k === "g") { e.preventDefault(); openEntry("target"); }
@@ -1780,6 +1799,9 @@ async function begin() {
   }
 }
 $("#go").onclick = begin;
+video.style.display = pipOn ? "" : "none";
+$("#lang").value = lang;                         // begin() starts listening in whatever this select says
+updateCaption();                                 // saved caption on/off
 // The camera comes up on its own: straight away when Chrome already has camera and mic permission (every visit
 // after the first), otherwise on the Start button or any key, Shift+L included, so the lyrics panel can open over
 // a running camera.
