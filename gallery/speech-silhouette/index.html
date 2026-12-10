@@ -99,7 +99,7 @@
 <div id="caption"></div>
 <div id="hud">
   <b>Languages</b> E English · F French · S Spanish · O Portuguese · I Italian · J Japanese · C Chinese · K Korean · T Thai · L next<br>
-  <b>R</b> record · <b>⌘,</b> settings · <b>G</b> target sentence · <b>X</b> effect off/on (plain camera) · <b>W</b> whirl · <b>Z</b> explode · <b>⇧X</b> reset target · <b>⇧T</b> type text<br>
+  <b>R</b> record · <b>⌘,</b> settings · <b>G</b> target sentence · <b>X</b> effect off/on (plain camera) · <b>W</b> whirl · <b>Z</b> explode · <b>M</b> body swap (camera background, body made of text) · <b>⇧X</b> reset target · <b>⇧T</b> type text<br>
   <b>⇧C</b> caption · <b>V</b> camera · <b>⇧S</b> strings · <b>↑↓</b> text size (double tap = big jump) · <b>←→</b> text effect · <b>[ ]</b> silhouette threshold<br>
   <b>⇧P</b> save snapshot · <b>⇧F</b> fullscreen · <b>H</b> this help<br>
   <b>⇧L</b> lyrics: paste a song, lines follow your voice · <b>Space / PgDn</b> next line · <b>PgUp</b> back · <b>Home</b> first line · <b>P</b> puzzle · <b>B</b> line banner
@@ -257,10 +257,12 @@ const EFFECTS = [
 ];
 let effect = 0;
 let lastArrow = { key: "", t: 0 };
+let camBg = false;   // M: body swap, the real camera stays behind and only the body becomes text
 let micId = "", camId = "", speechFollows = true, recAudio = true, recCaption = true, bigShare = 15;
 try {
   const saved = JSON.parse(localStorage.getItem("speech-silhouette") || "{}");
   if (saved.fontSize) fontSize = saved.fontSize;
+  if (saved.camBg) camBg = true;
   if (saved.effect >= 0 && saved.effect < EFFECTS.length) effect = saved.effect;
   if (saved.micId) micId = saved.micId;
   if (saved.camId) camId = saved.camId;
@@ -272,7 +274,7 @@ try {
 function savePrefs() {
   try {
     localStorage.setItem("speech-silhouette",
-      JSON.stringify({ fontSize, effect, micId, camId, speechFollows, recAudio, recCaption, bigShare }));
+      JSON.stringify({ fontSize, camBg, effect, micId, camId, speechFollows, recAudio, recCaption, bigShare }));
   } catch {}
 }
 
@@ -769,9 +771,11 @@ function styleAt(i, now) {
   return now - births[i] < FRESH_MS ? "fresh" : "base";
 }
 // draw n chars of the looping source starting at k, grouped into same-colour runs
+// body swap needs per-letter colour, so plain Mono becomes Camera color there; the other effects still work
+function fxNow() { return camBg && !EFFECTS[effect].cell ? EFFECTS[1] : EFFECTS[effect]; }
 function drawRun(src, k, n, c0, row, x, y, now) {
   const L = src.length;
-  const fx = EFFECTS[effect];
+  const fx = fxNow();
   if (fx.cell) {
     // per-character colour; target/fresh styling survives as brightness so the mirror still reads
     let idx = ((k % L) + L) % L;
@@ -798,10 +802,35 @@ function drawRun(src, k, n, c0, row, x, y, now) {
   if (buf) { ctx.fillStyle = COL[st]; ctx.fillText(buf, bx, y); }
 }
 
+// M (body swap): the mirrored camera fills the screen, the body is blacked out through the segmentation
+// mask (soft edge from LO to HI), and the text drawn on top takes the camera's colour, so only the body is words
+const mcv = document.createElement("canvas"), mctx = mcv.getContext("2d");
+let mimg = null;
+function drawCutout(vw, vh, sc, ox, oy, LO) {
+  drawPlain();
+  if (!mask) return;
+  if (mcv.width !== mw || mcv.height !== mh) { mcv.width = mw; mcv.height = mh; mimg = null; }
+  if (!mimg) mimg = mctx.createImageData(mw, mh);
+  const d = mimg.data, span = Math.max(0.01, HI - LO);
+  for (let i = 0; i < mask.length; i++) {
+    const a = (mask[i] - LO) / span, k = a <= 0 ? 0 : a >= 1 ? 1 : a * a * (3 - 2 * a);
+    d[i * 4 + 3] = k * 255;                       // rgb stay 0: black, alpha = how much body
+  }
+  mctx.putImageData(mimg, 0, 0);
+  ctx.save();
+  ctx.translate(W, 0); ctx.scale(-1, 1);          // mirror like the camera under it
+  ctx.drawImage(mcv, ox, oy, vw * sc, vh * sc);
+  ctx.restore();
+}
+
 function draw(t) {
   ctx.fillStyle = "#000";
   ctx.fillRect(0, 0, W, H);
   if (!mask) return;
+  if (camBg) {
+    const vw = video.videoWidth, vh = video.videoHeight, sc = Math.max(W / vw, H / vh);
+    drawCutout(vw, vh, sc, (W - vw * sc) / 2, (H - vh * sc) / 2, Math.max(0.05, HI - 0.3));
+  }
   if (boomPending) beginCapture();
   else if (whirlT0) beginWhirl(t);
 
@@ -815,7 +844,7 @@ function draw(t) {
 
   ctx.textBaseline = "top"; ctx.textAlign = "left";
   let k = Math.floor(crawl), inside = 0;
-  const fx = EFFECTS[effect];
+  const fx = fxNow();
   if (fx.cam) sampleCamera(cols, rows, cw, ch, vw, vh, sc, ox, oy);
   if (fx.glow) { ctx.shadowColor = "rgba(0,240,255,.8)"; ctx.shadowBlur = fontSize * 0.6; }
 
@@ -1075,7 +1104,7 @@ function drawBanner(t, cw, ch, vw, vh, sc, ox, oy, LO) {
   const lay = ln.lay;
   if (!!lay !== lnShown) { lnShown = !!lay; updateCaption(); }
   if (!lay) return;
-  const fx = EFFECTS[effect], k = Math.min(1, (t - ln.born) / 300);
+  const fx = fxNow(), k = Math.min(1, (t - ln.born) / 300);
   const blur = ctx.shadowBlur; ctx.shadowBlur = 0;
   // dim the small fill so the line reads first; the body keeps its whole shape
   ctx.fillStyle = `rgba(0,0,0,${0.5 * k})`;
@@ -1085,7 +1114,7 @@ function drawBanner(t, cw, ch, vw, vh, sc, ox, oy, LO) {
 function drawBannerText(t, cw, ch) {
   const lay = ln.lay;
   if (!lay) return;
-  const fx = EFFECTS[effect], k = Math.min(1, (t - ln.born) / 300);
+  const fx = fxNow(), k = Math.min(1, (t - ln.born) / 300);
   const blur = ctx.shadowBlur; ctx.shadowBlur = 0;
   // clear each row of the line from its first letter to its last, spaces included, so no small text pokes between words
   ctx.fillStyle = "#000";
@@ -1149,7 +1178,7 @@ function maskAt(x, y, vw, vh, sc, ox, oy) {
 function drawBigWords(t, inside, cw, ch, cols, rows, vw, vh, sc, ox, oy, LO) {
   const words = wordsOf(shownText());
   if (!words.length) return;
-  const fx = EFFECTS[effect];
+  const fx = fxNow();
   const budget = inside * bigShare / 100;
   const shift = Math.floor(crawl / 8);             // words rotate through the anchors slowly
   const placed = [];
@@ -1231,7 +1260,7 @@ function curveText(p, q, src, startIdx, t, seed) {
     while (acc >= next) {
       const ang = Math.atan2(pt.y - prev.y, pt.x - prev.x);
       const ci = ((idx % L) + L) % L, st = styleAt(ci, t);
-      const fx = EFFECTS[effect];
+      const fx = fxNow();
       if ((st === "base" || st === "sep") && fx.cell) {
         const c = Math.min(scols - 1, Math.max(0, pt.x / charW | 0)), r = Math.max(0, pt.y / cellH | 0);
         const [R, G, B] = fx.cam ? camAt(c, r) : [0, 0, 0];
@@ -1394,13 +1423,13 @@ function renderBoom(t, dt) {
   const age = t - boom.t0;
   if (age < BOOM_MS) {
     stepBoom(Math.min(dt, 0.05));
-    ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W, H);
+    if (camBg) drawPlain(); else { ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W, H); }
     drawParticles(1, 0);
   } else if (age < BOOM_MS + BACK_MS) {
     if (!boom.home) { boom.home = true; for (const p of boom.parts) { p.bx = p.x; p.by = p.y; p.ba = p.ang; } }
     const k = (age - BOOM_MS) / BACK_MS;
     draw(t);                                      // live silhouette fades in underneath
-    ctx.fillStyle = `rgba(0,0,0,${1 - k})`; ctx.fillRect(0, 0, W, H);
+    if (!camBg) { ctx.fillStyle = `rgba(0,0,0,${1 - k})`; ctx.fillRect(0, 0, W, H); }
     drawParticles(1 - k, k);
   } else { boom = null; draw(t); }
 }
@@ -1694,6 +1723,11 @@ addEventListener("keydown", e => {
   else if (k === "r") toggleRecord();
   else if (k === "x" && !e.shiftKey) { fxOff = !fxOff; toast(fxOff ? "Effect off (X to bring it back)" : "Effect on"); }
   else if (k === "z") explode();
+  else if (k === "m") {
+    camBg = !camBg; savePrefs();
+    if (camBg && fxOff) fxOff = false;
+    toast(camBg ? "Body swap on: camera behind, body made of text (M to go back)" : "Body swap off: black background");
+  }
   else if (k === "w" && !e.shiftKey) whirl();
   else if (k === "x" && lyOn) { lyGo(0); toast("Back to line 1"); }
   else if (k === "x") { if (target) { setCurrent(""); setTarget(target); toast("Target reset, try again"); } }
