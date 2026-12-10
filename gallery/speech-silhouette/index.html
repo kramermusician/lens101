@@ -802,19 +802,39 @@ function drawRun(src, k, n, c0, row, x, y, now) {
   if (buf) { ctx.fillStyle = COL[st]; ctx.fillText(buf, bx, y); }
 }
 
-// M (body swap): the mirrored camera fills the screen, the body is blacked out through the segmentation
-// mask (soft edge from LO to HI), and the text drawn on top takes the camera's colour, so only the body is words
+// M (body swap): the mirrored camera fills the screen, the body is painted over through the segmentation
+// mask (soft edge from LO to HI) in the average colour of the room around it, and the text drawn on top takes
+// the camera's colour, so only the body is words
 const mcv = document.createElement("canvas"), mctx = mcv.getContext("2d");
-let mimg = null;
+const bgc = document.createElement("canvas"), bgctx = bgc.getContext("2d", { willReadFrequently: true });
+bgc.width = 32; bgc.height = 18;
+let mimg = null, bgAvg = null;
+function backgroundAverage() {
+  // tiny copy of the camera, each pixel weighted by how much it is NOT body; eased so it doesn't flicker
+  bgctx.drawImage(video, 0, 0, 32, 18);
+  const px = bgctx.getImageData(0, 0, 32, 18).data;
+  let r = 0, g = 0, b = 0, w = 0;
+  for (let y = 0; y < 18; y++) for (let x = 0; x < 32; x++) {
+    const m = mask[Math.floor((y + 0.5) / 18 * mh) * mw + Math.floor((x + 0.5) / 32 * mw)];
+    const k = Math.max(0, 1 - m * 1.5), i = (y * 32 + x) * 4;
+    r += px[i] * k; g += px[i + 1] * k; b += px[i + 2] * k; w += k;
+  }
+  if (w < 1) return bgAvg || [0, 0, 0];           // body fills the frame: keep the last colour
+  const now = [r / w, g / w, b / w];
+  bgAvg = bgAvg ? bgAvg.map((v, j) => v + (now[j] - v) * 0.08) : now;
+  return bgAvg;
+}
 function drawCutout(vw, vh, sc, ox, oy, LO) {
   drawPlain();
   if (!mask) return;
   if (mcv.width !== mw || mcv.height !== mh) { mcv.width = mw; mcv.height = mh; mimg = null; }
   if (!mimg) mimg = mctx.createImageData(mw, mh);
+  const [R, G, B] = backgroundAverage();
   const d = mimg.data, span = Math.max(0.01, HI - LO);
   for (let i = 0; i < mask.length; i++) {
     const a = (mask[i] - LO) / span, k = a <= 0 ? 0 : a >= 1 ? 1 : a * a * (3 - 2 * a);
-    d[i * 4 + 3] = k * 255;                       // rgb stay 0: black, alpha = how much body
+    d[i * 4] = R; d[i * 4 + 1] = G; d[i * 4 + 2] = B;
+    d[i * 4 + 3] = k * 255;                       // alpha = how much body
   }
   mctx.putImageData(mimg, 0, 0);
   ctx.save();
