@@ -572,6 +572,7 @@ function readLyricsPanel() {
 lyPanel.addEventListener("input", readLyricsPanel);
 lyPanel.addEventListener("change", () => { readLyricsPanel(); if (lyOn) updateCaption(); });
 lyPanel.addEventListener("keydown", e => {
+  if (!lyOpen()) { document.activeElement?.blur(); return; }   // closed panel: hand the key to the app
   e.stopPropagation();
   if (e.key === "Escape" || (e.shiftKey && e.key.toLowerCase() === "l" && e.target.tagName !== "TEXTAREA" && e.target.type !== "text")) closeLyrics();
   else if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { readLyricsPanel(); if (lyStart()) closeLyrics(); }
@@ -1766,8 +1767,10 @@ function openEntry(mode) {
   $("#entry").style.display = "flex";
   inp.focus(); inp.select();
 }
-function closeEntry() { $("#entry").style.display = "none"; entryMode = null; }
+// blur first: Chrome can leave focus on a hidden input, and then that input ate every key (Kramer, 2026-12-10)
+function closeEntry() { $("#entryInput").blur(); $("#entry").style.display = "none"; entryMode = null; }
 $("#entryInput").addEventListener("keydown", e => {
+  if (!entryMode) { e.target.blur(); return; }   // closed box: hand the key to the app
   e.stopPropagation();
   if (e.key === "Escape") closeEntry();
   else if (e.key === "Enter") {
@@ -1795,8 +1798,10 @@ addEventListener("keydown", e => {
   // off-screen but focus can stay inside it) used to swallow every shortcut, and letters picked menu options instead:
   // typing S in "Text goes on" chose Strings only, and nothing could switch it back (2026-12-10). Now the control lets
   // go and the key works as a shortcut; with settings open, arrows, space, Enter and Tab still work the control.
-  const tag = e.target.tagName, typing = tag === "TEXTAREA" || (tag === "INPUT" && /^(text|number|search|)$/.test(e.target.type));
+  const tag = e.target.tagName, shown = e.target.getClientRects?.().length > 0;
+  const typing = shown && (tag === "TEXTAREA" || (tag === "INPUT" && /^(text|number|search|)$/.test(e.target.type)));
   if (typing) return;
+  if (!shown && e.target !== document.body && e.target.blur) e.target.blur();   // hidden element still holding focus
   if (tag === "SELECT" || tag === "INPUT" || tag === "BUTTON") {
     if (settingsEl.classList.contains("open") && /^(Arrow|Enter$| $|Tab$)/.test(e.key)) return;
     e.preventDefault(); e.target.blur();
