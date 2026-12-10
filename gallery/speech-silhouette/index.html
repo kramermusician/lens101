@@ -101,7 +101,7 @@
   <b>Languages</b> E English · F French · S Spanish · O Portuguese · I Italian · J Japanese · C Chinese · K Korean · T Thai · L next<br>
   <b>R</b> record · <b>⌘,</b> settings · <b>G</b> target sentence · <b>X</b> effect off/on (plain camera) · <b>W</b> whirl · <b>Z</b> explode · <b>M</b> body swap (camera background, body made of text) · <b>⇧X</b> reset target · <b>⇧T</b> type text<br>
   <b>⇧C</b> caption · <b>V</b> camera · <b>⇧S</b> strings · <b>↑↓</b> text size (double tap = big jump) · <b>←→</b> text effect · <b>[ ]</b> silhouette threshold<br>
-  <b>⇧P</b> save snapshot · <b>⇧F</b> fullscreen · <b>H</b> this help<br>
+  <b>⇧P</b> save snapshot · <b>⇧F</b> fullscreen · <b>⇧H</b> hand mode (text only on your hands) · <b>⇧O</b> only strings · <b>H</b> this help<br>
   <b>⇧L</b> lyrics: paste a song, lines follow your voice · <b>Space / PgDn</b> next line · <b>PgUp</b> back · <b>Home</b> first line · <b>P</b> puzzle · <b>B</b> line banner
 </div>
 <div id="lyLine"></div>
@@ -224,7 +224,8 @@ let current = "This is my silhouette", interimPart = "";
 let births = new Float64Array(current.length);   // when each char of `current` appeared
 let target = null, targetChars = [], targetHit = [], nailedShown = false;
 let segmenter, handLM;
-let mask = null, mw = 0, mh = 0, coverage = 0;
+let mask = null, body = null, mw = 0, mh = 0, coverage = 0;   // body = smoothed segmentation; mask = what gets text
+let handMode = false, stringsOnly = false;   // ⇧H text only on the hands; ⇧O only the fingertip strings
 let hands = new Map();    // handedness label -> smoothed landmarks
 let crawl = 0, lastT = performance.now(), lastVT = -1;
 let recorder = null, recChunks = [], recStartT = 0, recMime = "";
@@ -263,6 +264,8 @@ try {
   const saved = JSON.parse(localStorage.getItem("speech-silhouette") || "{}");
   if (saved.fontSize) fontSize = saved.fontSize;
   if (saved.camBg) camBg = true;
+  if (saved.handMode) handMode = true;
+  else if (saved.stringsOnly) stringsOnly = true;
   if (typeof saved.showCaption === "boolean") showCaption = saved.showCaption;
   if (typeof saved.showStrings === "boolean") showStrings = saved.showStrings;
   if (typeof saved.pip === "boolean") pipOn = saved.pip;
@@ -280,7 +283,7 @@ function savePrefs() {
   try {
     localStorage.setItem("speech-silhouette",
       JSON.stringify({ fontSize, camBg, effect, micId, camId, speechFollows, recAudio, recCaption, bigShare,
-        showCaption, showStrings, pip: pipOn, HI, lang }));
+        showCaption, showStrings, pip: pipOn, HI, lang, handMode, stringsOnly }));
   } catch {}
 }
 
@@ -740,11 +743,8 @@ function processFrame() {
   segmenter.segmentForVideo(video, ts, res => {
     const m = res.confidenceMasks[0];
     const a = m.getAsFloat32Array();
-    if (!mask || mask.length !== a.length) { mask = new Float32Array(a); mw = m.width; mh = m.height; }
-    else for (let i = 0; i < a.length; i++) mask[i] = mask[i] * 0.35 + a[i] * 0.65; // temporal smoothing
-    let on = 0, n = 0;
-    for (let i = 0; i < mask.length; i += 37) { n++; if (mask[i] > HI) on++; }
-    coverage = on / n;
+    if (!body || body.length !== a.length) { body = new Float32Array(a); mw = m.width; mh = m.height; }
+    else for (let i = 0; i < a.length; i++) body[i] = body[i] * 0.35 + a[i] * 0.65; // temporal smoothing
   });
 
   // match hands by handedness so the strings don't swap ends when one hand drops out
@@ -760,6 +760,50 @@ function processFrame() {
       : lm.map(p => ({ x: p.x, y: p.y })));
   });
   for (const k of [...hands.keys()]) if (!seen.has(k)) hands.delete(k);
+
+  if (!body) return;
+  mask = handMode ? handMask() : body;
+  let on = 0, n = 0;
+  for (let i = 0; i < mask.length; i += 37) { n++; if (mask[i] > HI) on++; }
+  coverage = on / n;
+}
+
+// ⇧H hand mode: a hand-shaped region is painted from the 21 hand points (palm plus a thick stroke along each
+// finger), then multiplied by the body mask, so the region decides where and the segmentation draws the real edge
+const HAND_CHAINS = [[0, 1, 2, 3, 4], [0, 5, 6, 7, 8], [9, 10, 11, 12], [13, 14, 15, 16], [0, 17, 18, 19, 20]];
+const HAND_PALM = [0, 1, 5, 9, 13, 17];
+const hcv = document.createElement("canvas"), hctx = hcv.getContext("2d", { willReadFrequently: true });
+let hmask = null;
+function handMask() {
+  if (hcv.width !== mw || hcv.height !== mh) { hcv.width = mw; hcv.height = mh; }
+  if (!hmask || hmask.length !== body.length) hmask = new Float32Array(body.length);
+  hctx.clearRect(0, 0, mw, mh);
+  hctx.fillStyle = hctx.strokeStyle = "#fff";
+  hctx.lineCap = hctx.lineJoin = "round";
+  for (const h of hands.values()) {
+    const P = i => [h[i].x * mw, h[i].y * mh];
+    const size = Math.hypot(P(0)[0] - P(9)[0], P(0)[1] - P(9)[1]);   // wrist to middle knuckle
+    hctx.lineWidth = size * 0.5;                  // generous: the body mask trims it to the real outline
+    hctx.beginPath();
+    HAND_PALM.forEach((i, j) => j ? hctx.lineTo(...P(i)) : hctx.moveTo(...P(i)));
+    hctx.closePath(); hctx.fill(); hctx.stroke();
+    for (const ch of HAND_CHAINS) {
+      hctx.beginPath();
+      ch.forEach((i, j) => j ? hctx.lineTo(...P(i)) : hctx.moveTo(...P(i)));
+      hctx.stroke();
+    }
+  }
+  const d = hctx.getImageData(0, 0, mw, mh).data;
+  for (let i = 0; i < body.length; i++) hmask[i] = body[i] * d[i * 4 + 3] / 255;
+  return hmask;
+}
+function setHandMode(on) {
+  handMode = on; if (on) stringsOnly = false;
+  savePrefs(); toast(on ? "Hand mode: text only on your hands (⇧H to go back)" : "Hand mode off: whole body");
+}
+function setStringsOnly(on) {
+  stringsOnly = on; if (on) handMode = false;
+  savePrefs(); toast(on ? "Only strings: text between your fingertips (⇧O to go back)" : "Only strings off: whole body");
 }
 
 // ---------- drawing ----------
@@ -857,7 +901,8 @@ function draw(t) {
   ctx.fillStyle = "#000";
   ctx.fillRect(0, 0, W, H);
   if (!mask) return;
-  if (camBg) {
+  if (camBg && stringsOnly) drawPlain();          // nothing to cut out: the whole camera stays
+  else if (camBg) {
     const vw = video.videoWidth, vh = video.videoHeight, sc = Math.max(W / vw, H / vh);
     drawCutout(vw, vh, sc, (W - vw * sc) / 2, (H - vh * sc) / 2, Math.max(0.05, HI - 0.3));
   }
@@ -878,7 +923,7 @@ function draw(t) {
   if (fx.cam) sampleCamera(cols, rows, cw, ch, vw, vh, sc, ox, oy);
   if (fx.glow) { ctx.shadowColor = "rgba(0,240,255,.8)"; ctx.shadowBlur = fontSize * 0.6; }
 
-  for (let r = 0; r < rows; r++) {
+  for (let r = 0; r < rows && !stringsOnly; r++) {
     const y = r * ch;
     const my = Math.floor(((y + ch / 2 - oy) / sc) / vh * mh);
     if (my < 0 || my >= mh) continue;
@@ -904,19 +949,20 @@ function draw(t) {
     }
   }
 
-  const banner = bannerOn && !!target;                // the banner replaces the scattered big words
+  const banner = bannerOn && !!target && !stringsOnly;   // the banner replaces the scattered big words
   if (bigShare > 0 && inside > 0 && !banner) drawBigWords(t, inside, cw, ch, cols, rows, vw, vh, sc, ox, oy, LO);
   if (banner) drawBanner(t, cw, ch, vw, vh, sc, ox, oy, LO);   // lays out the line and dims the fill
   ctx.shadowBlur = 0;
-  if (coverage < 0.01) {
+  const empty = stringsOnly ? hands.size === 0 : coverage < 0.01;
+  if (empty) {
     ctx.textAlign = "center"; ctx.textBaseline = "middle";
     ctx.fillStyle = `rgba(242,242,242,${0.25 + 0.15 * Math.sin(t / 600)})`;
     ctx.font = `16px Menlo, ui-monospace, monospace`;
-    ctx.fillText("step into the frame", W / 2, H / 2);
+    ctx.fillText(handMode || stringsOnly ? "show your hands" : "step into the frame", W / 2, H / 2);
     setFont();
   }
 
-  if (showStrings) drawStrings(t, vw, vh, sc, ox, oy, src);
+  if (showStrings || stringsOnly) drawStrings(t, vw, vh, sc, ox, oy, src);
   if (banner) drawBannerText(t, cw, ch);          // the line itself sits on top of the strings so they never cross it
   endCapture();
   endWhirl();
@@ -1772,6 +1818,8 @@ addEventListener("keydown", e => {
   else if (k === "x") { if (target) { setCurrent(""); setTarget(target); toast("Target reset, try again"); } }
   else if (k === "p" && e.shiftKey) snapshot();
   else if (k === "p") puzzleToggle();
+  else if (k === "h" && e.shiftKey) setHandMode(!handMode);
+  else if (k === "o" && e.shiftKey) setStringsOnly(!stringsOnly);
   else if (k === "h") { const h = $("#hud"); h.style.opacity = h.style.opacity === "0" ? 1 : 0; }
   else if (k === "l") setLang(LANGS[(LANGS.indexOf(lang) + 1) % LANGS.length]);
 });
