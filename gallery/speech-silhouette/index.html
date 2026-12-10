@@ -71,6 +71,9 @@
   #entry label { font:600 13px -apple-system, Helvetica, sans-serif; color:#aaa; }
   #entry input { padding:10px 12px; background:#000; color:#fff; border:1px solid #555; }
   #entry small { color:#666; font:12px -apple-system, Helvetica, sans-serif; }
+  #prompt { position:fixed; inset:0; display:none; align-items:center; justify-content:center; pointer-events:none;
+    font:16px Menlo, ui-monospace, monospace; color:#f2f2f2; animation:promptPulse 3.8s ease-in-out infinite; }
+  @keyframes promptPulse { 0%, 100% { opacity:.1; } 50% { opacity:.4; } }
   #nailed { position:fixed; inset:0; display:flex; align-items:center; justify-content:center; pointer-events:none;
     font:800 clamp(40px,8vw,120px) -apple-system, Helvetica, sans-serif; color:var(--hit); opacity:0;
     text-shadow:0 0 40px rgba(126,224,164,.6); transition:opacity .4s, transform .6s; transform:scale(.9); }
@@ -92,6 +95,12 @@
   #lyrics .lyBtns { display:flex; gap:10px; }
   #lyrics .lyBtns button { flex:1; padding:10px; font-size:14px; }
   #lyrics .lyBtns .ghost { background:#222; color:#ddd; border:1px solid #444; }
+  #asleep { position:fixed; top:46px; left:50%; transform:translateX(-50%); z-index:9; display:none; pointer-events:none;
+    padding:7px 16px; border-radius:999px; background:#ffd27a; color:#000; box-shadow:0 2px 14px rgba(0,0,0,.6);
+    font:700 15px -apple-system, Helvetica, sans-serif; white-space:nowrap; }
+  #keydbg { position:fixed; left:14px; bottom:60px; z-index:9; display:none; margin:0; padding:8px 10px; max-width:min(880px,94vw);
+    background:rgba(0,0,0,.82); border:1px solid #444; border-radius:8px; color:#cfe; cursor:copy;
+    font:11px/1.45 Menlo, ui-monospace, monospace; white-space:pre-wrap; overflow:hidden; }
   #lyLine { position:fixed; top:12px; left:50%; transform:translateX(-50%); font:600 13px -apple-system, Helvetica, sans-serif;
     color:#888; display:none; pointer-events:none; }
 </style>
@@ -127,8 +136,10 @@
   <div class="lyBtns"><button id="lyStart">Start lyrics</button><button id="lyOff" class="ghost">Lyrics off</button></div>
 </div>
 <div id="toast"></div>
-<button id="gear" title="Settings (⌘,)">⚙</button>
-<button id="recBtn" title="Record (R)">● Record</button>
+<div id="asleep">Keyboard asleep. Click anywhere to wake it</div>
+<pre id="keydbg" title="Click to copy the whole key log"></pre>
+<button id="gear" tabindex="-1" title="Settings (⌘,)">⚙</button>
+<button id="recBtn" tabindex="-1" title="Record (R)">● Record</button>
 <div id="rec"><i></i><span>REC 0:00</span></div>
 <div id="settings">
   <h2>Settings <span>⌘, or Esc to close</span></h2>
@@ -162,11 +173,14 @@
   <div class="row"><input type="checkbox" id="setRecAudio"> <span>Record sound from the sound source</span></div>
   <div class="row"><input type="checkbox" id="setRecCaption"> <span>Burn the caption into the video</span></div>
   <small id="recFormat"></small>
+  <hr>
+  <div class="row"><input type="checkbox" id="setKeys"> <span>Show the keyboard log (for bug reports; same as adding ?keys=1 to the address)</span></div>
   <button id="setClose">Done</button>
 </div>
 <div id="mic"><i></i><span>mic off</span></div>
 <div id="langFlash"><b></b><span></span></div>
 <div id="nailed">Nailed it</div>
+<div id="prompt"></div>
 <div id="entry">
   <label id="entryLabel"></label>
   <input id="entryInput" type="text" autocomplete="off" spellcheck="false">
@@ -557,13 +571,12 @@ function lyStop() {
 }
 const lyPanel = $("#lyrics");
 const lyOpen = () => lyPanel.style.display === "flex";
-function openLyrics() {
+function openLyrics() { setPanel("lyrics", true); }
+function closeLyrics() { setPanel("lyrics", false); }
+function fillLyricsPanel() {
   $("#lyText").value = ly.text; $("#lyMode").value = ly.mode; $("#lySecs").value = ly.secs;
   $("#lyHold").value = ly.hold; $("#lyStuck").value = ly.stuck; $("#lyCue").value = ly.cue; $("#lyKaraoke").checked = ly.karaoke;
-  lyPanel.style.display = "flex";
-  $("#lyText").focus();
 }
-function closeLyrics() { lyPanel.style.display = "none"; document.activeElement?.blur(); }
 function readLyricsPanel() {
   ly.text = $("#lyText").value; ly.mode = $("#lyMode").value;
   ly.secs = Math.max(1, +$("#lySecs").value || 6); ly.hold = Math.max(0, +$("#lyHold").value || 0);
@@ -573,12 +586,7 @@ function readLyricsPanel() {
 }
 lyPanel.addEventListener("input", readLyricsPanel);
 lyPanel.addEventListener("change", () => { readLyricsPanel(); if (lyOn) updateCaption(); });
-lyPanel.addEventListener("keydown", e => {
-  if (!lyOpen()) { document.activeElement?.blur(); return; }   // closed panel: hand the key to the app
-  e.stopPropagation();
-  if (e.key === "Escape" || (e.shiftKey && e.key.toLowerCase() === "l" && e.target.tagName !== "TEXTAREA" && e.target.type !== "text")) closeLyrics();
-  else if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { readLyricsPanel(); if (lyStart()) closeLyrics(); }
-});
+// keys for this panel are handled in routeKey(), the one keyboard handler
 $("#lyStart").onclick = () => { readLyricsPanel(); if (lyStart()) closeLyrics(); };
 $("#lyOff").onclick = () => { if (lyOn) lyStop(); closeLyrics(); };
 
@@ -963,14 +971,11 @@ function draw(t) {
   if (bigShare > 0 && inside > 0 && !banner) drawBigWords(t, inside, cw, ch, cols, rows, vw, vh, sc, ox, oy, LO);
   if (banner) drawBanner(t, cw, ch, vw, vh, sc, ox, oy, LO);   // lays out the line and dims the fill
   ctx.shadowBlur = 0;
+  // The "show your hands" / "step into the frame" hint is a page element, never drawn on the canvas, so it can't
+  // land in a recording or a snapshot; while recording it isn't shown at all (Kramer, 2026-12-10: he records in
+  // strings-only mode with his hands off screen on purpose).
   const empty = stringsOnly ? hands.size === 0 : coverage < 0.01;
-  if (empty) {
-    ctx.textAlign = "center"; ctx.textBaseline = "middle";
-    ctx.fillStyle = `rgba(242,242,242,${0.25 + 0.15 * Math.sin(t / 600)})`;
-    ctx.font = `16px Menlo, ui-monospace, monospace`;
-    ctx.fillText(handMode || stringsOnly ? "show your hands" : "step into the frame", W / 2, H / 2);
-    setFont();
-  }
+  setPrompt(empty && !recorder ? (handMode || stringsOnly ? "show your hands" : "step into the frame") : "");
 
   if (showStrings || stringsOnly) drawStrings(t, vw, vh, sc, ox, oy, src);
   if (banner) drawBannerText(t, cw, ch);          // the line itself sits on top of the strings so they never cross it
@@ -1589,8 +1594,7 @@ function kickMedia(force) {
   if (video.srcObject && video.paused) video.play().catch(() => {});
   if (audioCtx?.state === "suspended") audioCtx.resume().catch(() => {});
 }
-addEventListener("pointerdown", () => kickMedia(true), true);
-addEventListener("keydown", () => kickMedia(true), true);
+// (key presses and clicks call kickMedia(true) from the keyboard section's two window listeners)
 
 // A camera that stops delivering frames (never started, stalled, or its track ended) leaves the screen black.
 // kickMedia() keeps nudging play(); after 5 s without a new frame the camera is reopened, at most every 8 s.
@@ -1624,18 +1628,26 @@ function drawPlain() {
   ctx.drawImage(video, (W - vw * sc) / 2, (H - vh * sc) / 2, vw * sc, vh * sc);
   ctx.restore();
 }
+let promptText = "";
+function setPrompt(s) {
+  if (s === promptText) return;
+  promptText = s;
+  const el = $("#prompt"); el.textContent = s; el.style.display = s ? "flex" : "none";
+}
 function loop(t) {
   kickMedia();
   cameraWatchdog(t);
   requestAnimationFrame(loop);
-  const dt = (t - lastT) / 1000; lastT = t;
+  const dt = (t - lastT) / 1000;
+  slowFrame = Math.max(slowFrame * 0.998, t - lastT);   // slowest recent frame, for the keyboard log
+  lastT = t;
   crawl += dt * 5;                               // slow drift of the text through the body
   lyTick(t);
   speechWatchdog(t);
-  if (fxOff) drawPlain();
+  if (fxOff) { setPrompt(""); drawPlain(); }
   else {
     try { processFrame(); } catch (e) { console.warn(e); }
-    if (boom) renderBoom(t, dt); else draw(t);
+    if (boom) { setPrompt(""); renderBoom(t, dt); } else draw(t);
   }
   meter();
   if (recorder) {
@@ -1709,20 +1721,22 @@ function syncSettings() {
   $("#setSpeechFollows").checked = speechFollows;
   $("#setRecAudio").checked = recAudio;
   $("#setRecCaption").checked = recCaption;
+  $("#setKeys").checked = keyDbg;
   $("#setBig").value = bigShare; $("#bigVal").textContent = bigShare + "%";
   const m = pickMime();
   $("#recFormat").textContent = `Saves to Downloads as ${m.includes("mp4") ? "MP4" : "WebM"}. Snapshots (P) save as PNG.`;
 }
-function openSettings() {
-  syncSettings(); refreshDevices();
-  audioCtx?.resume();
-  settingsEl.classList.add("open");
-}
-function closeSettings() { settingsEl.classList.remove("open"); document.activeElement?.blur(); }
-function toggleSettings() { settingsEl.classList.contains("open") ? closeSettings() : openSettings(); }
-$("#gear").onclick = e => { e.currentTarget.blur(); toggleSettings(); };
-$("#recBtn").onclick = e => { e.currentTarget.blur(); toggleRecord(); };   // recording never depends on the keyboard
+const settingsOpen = () => settingsEl.classList.contains("open");
+settingsEl.inert = true;   // closed = slid off-screen: inert, so nothing inside it can take focus or a click
+function openSettings() { setPanel("settings", true); }
+function closeSettings() { setPanel("settings", false); }
+function toggleSettings() { setPanel("settings", !settingsOpen()); }
+// the two page buttons never take keyboard focus (no tab stop, and a mouse press doesn't focus them)
+for (const id of ["#gear", "#recBtn"]) $(id).addEventListener("mousedown", e => e.preventDefault());
+$("#gear").onclick = () => toggleSettings();
+$("#recBtn").onclick = () => toggleRecord();   // recording never depends on the keyboard
 $("#setClose").onclick = closeSettings;
+$("#setKeys").onchange = e => setKeyDbg(e.target.checked);
 navigator.mediaDevices?.addEventListener?.("devicechange", () => { if (settingsEl.classList.contains("open")) refreshDevices(); });
 $("#setMic").onchange = async e => {
   micId = e.target.value; savePrefs();
@@ -1736,11 +1750,7 @@ $("#setCam").onchange = async e => {
 $("#setLang").onchange = e => setLang(e.target.value);
 // a menu or checkbox lets go of the keyboard once it's changed, so shortcuts work straight away
 settingsEl.addEventListener("change", e => { if (e.target.tagName !== "INPUT" || e.target.type !== "text") e.target.blur(); });
-// a click anywhere outside settings also takes the keyboard back
-addEventListener("pointerdown", e => {
-  const a = document.activeElement;
-  if (a && a !== document.body && !settingsEl.contains(e.target) && !a.closest?.("#lyrics, #entry")) a.blur();
-}, true);
+// (a click anywhere outside settings also takes the keyboard back: see homeFocus() in the keyboard section)
 $("#setWhere").onchange = e => {
   const v = e.target.value;
   if (v === "hands") setHandMode(true); else if (v === "strings") setStringsOnly(true);
@@ -1759,33 +1769,19 @@ $("#setRecCaption").onchange = e => { recCaption = e.target.checked; savePrefs()
 $("#setBig").oninput = e => { bigShare = +e.target.value; $("#bigVal").textContent = bigShare + "%"; savePrefs(); };
 
 // ---------- text entry (replaces prompt(), which freezes the camera loop) ----------
-let entryMode = null;
-function openEntry(mode) {
-  entryMode = mode;
-  $("#entryLabel").textContent = mode === "target"
-    ? "Target sentence: say it and watch each word light up"
-    : "Text to fill the silhouette";
-  const inp = $("#entryInput");
-  inp.value = mode === "target" ? (target || "") : current;
-  $("#entry").style.display = "flex";
-  inp.focus(); inp.select();
-}
-// blur first: Chrome can leave focus on a hidden input, and then that input ate every key (Kramer, 2026-12-10)
-function closeEntry() { $("#entryInput").blur(); $("#entry").style.display = "none"; entryMode = null; }
-$("#entryInput").addEventListener("keydown", e => {
-  if (!entryMode) { e.target.blur(); return; }   // closed box: hand the key to the app
-  e.stopPropagation();
-  if (e.key === "Escape") closeEntry();
-  else if (e.key === "Enter") {
-    const v = e.target.value;
-    if (entryMode === "target") { setCurrent(""); setTarget(v); toast(target ? "Target set" : "Target cleared"); }
-    else if (v.trim()) {
-      pinned = v; setCurrent(v); savePrefs();
-      toast("Text locked. Speech won't change it. ⇧T to go back to live speech");
-    }
-    closeEntry();
+let entryMode = null;   // "text" or "target" while the box is open; whether it IS open is read from the page (entryOpen)
+const entryOpen = () => $("#entry").style.display === "flex";
+function openEntry(mode) { setPanel("entry", true, mode); }
+function closeEntry() { setPanel("entry", false); }
+function commitEntry(v) {
+  if (entryMode === "target") { setCurrent(""); setTarget(v); toast(target ? "Target set" : "Target cleared"); }
+  else if (v.trim()) {
+    pinned = v; setCurrent(v); savePrefs();
+    toast("Text locked. Speech won't change it. ⇧T to go back to live speech");
   }
-});
+  closeEntry();
+}
+// keys for this box are handled in routeKey(), the one keyboard handler
 
 function snapshot() {
   const a = document.createElement("a");
@@ -1795,31 +1791,205 @@ function snapshot() {
   toast("Snapshot saved");
 }
 
-// ---------- controls ----------
-addEventListener("keydown", e => {
-  if ((e.metaKey || e.ctrlKey) && e.key === ",") { e.preventDefault(); toggleSettings(); return; }
-  if (e.key === "Escape" && settingsEl.classList.contains("open")) { closeSettings(); return; }
-  if (e.metaKey || e.ctrlKey || entryMode || lyOpen()) return;
-  // Only typing boxes keep the keyboard. A menu, checkbox or slider that still has focus (the settings panel slides
-  // off-screen but focus can stay inside it) used to swallow every shortcut, and letters picked menu options instead:
-  // typing S in "Text goes on" chose Strings only, and nothing could switch it back (2026-12-10). Now the control lets
-  // go and the key works as a shortcut; with settings open, arrows, space, Enter and Tab still work the control.
-  const tag = e.target.tagName, shown = e.target.getClientRects?.().length > 0;
-  const typing = shown && (tag === "TEXTAREA" || (tag === "INPUT" && /^(text|number|search|)$/.test(e.target.type)));
-  if (typing) return;
-  if (!shown && e.target !== document.body && e.target.blur) e.target.blur();   // hidden element still holding focus
-  if (tag === "SELECT" || tag === "INPUT" || tag === "BUTTON") {
-    if (settingsEl.classList.contains("open") && /^(Arrow|Enter$| $|Tab$)/.test(e.key)) return;
-    e.preventDefault(); e.target.blur();
+// ---------- keyboard (rebuilt 2026-12-10 after the keyboard kept getting trapped) ----------
+// ONE key handler for the whole page: onKey, on window, in the capture phase, so it sees every key before any
+// element does. Nothing else listens for keys. routeKey() decides from app state and from what is visibly open,
+// never from whichever element happens to hold focus:
+//   1. the Shift+T / G text box, while it is on screen, gets every key (Esc cancels, Enter sets);
+//   2. the lyrics panel, while it is on screen, gets every key (Esc or Shift+L closes, Cmd+Enter starts);
+//   3. otherwise every key is a shortcut. A control that still holds focus is made to let go first. The one
+//      exception: with settings open, arrows, space, Enter and Tab work the focused settings control.
+// Panels open and close only through setPanel(), which also puts focus back where it belongs (homeFocus).
+// A closed settings panel is inert, and the gear and Record buttons can't take focus at all.
+// A thrown error in a shortcut is caught, logged and toasted once; the next key still works.
+// If the page itself has lost the keyboard (browser bubble, address bar, another window), #asleep says so.
+// The last 60 keys, clicks and focus moves are always kept in keyLog: ?keys=1 or the settings checkbox shows them.
+const keyLog = [];
+let keyDbg = /[?&]keys=1\b/.test(location.search), keyErrToasted = false, jsErrors = 0, lastErr = "", slowFrame = 0;
+const elName = el => !el ? "nothing" : el === window ? "window" : el === document ? "document" : el === document.body ? "body"
+  : el.tagName ? el.tagName.toLowerCase() + (el.id ? "#" + el.id : "") : "?";
+function keyFlags() {
+  const f = [];
+  try {
+    if (!begun) f.push("not-started"); else if ($("#start")) f.push("starting");
+    if (entryOpen()) f.push("textbox:" + entryMode);
+    if (lyOpen()) f.push("lyrics-panel");
+    if (settingsOpen()) f.push("settings");
+    if (pinned) f.push("pinned");
+    if (handMode) f.push("hands");
+    if (stringsOnly) f.push("strings-only");
+    if (fxOff) f.push("fx-off");
+    if (pz) f.push("puzzle");
+    if (lyOn) f.push("lyrics-on");
+    if (target) f.push("target");
+    if (recorder) f.push("rec");
+    if (!document.hasFocus()) f.push("PAGE-NOT-FOCUSED");
+  } catch (err) { f.push("flags-error"); }
+  return f.join(" ") || "plain";
+}
+function logKey(line) {
+  keyLog.push(new Date().toTimeString().slice(0, 8) + " " + line);
+  if (keyLog.length > 60) keyLog.shift();
+  if (keyDbg) renderKeyDbg();
+}
+function keyDbgStatus() {
+  return `page ${document.hasFocus() ? "has the keyboard" : "DOES NOT have the keyboard"} · focus on ${elName(document.activeElement)}`
+    + ` · state: ${keyFlags()} · slowest frame ${Math.round(slowFrame)} ms · errors ${jsErrors}${lastErr ? " (" + lastErr.slice(0, 80) + ")" : ""}`;
+}
+function renderKeyDbg() {
+  const el = $("#keydbg");
+  el.style.display = keyDbg ? "block" : "none";
+  if (keyDbg) el.textContent = "KEY LOG (click to copy all of it)\n" + keyDbgStatus() + "\n" + keyLog.slice(-12).join("\n");
+}
+function setKeyDbg(on) { keyDbg = on; renderKeyDbg(); }
+$("#keydbg").onclick = () => {
+  const text = [`Speech Silhouette key log ${new Date().toISOString()}`, navigator.userAgent, keyDbgStatus(), ...keyLog].join("\n");
+  (navigator.clipboard?.writeText(text) ?? Promise.reject()).then(() => toast("Key log copied"), () => toast("Couldn't copy, take a screenshot instead"));
+};
+addEventListener("error", e => { jsErrors++; lastErr = String(e.message || e.error || "error"); });
+addEventListener("unhandledrejection", e => { jsErrors++; lastErr = String(e.reason?.message || e.reason || "rejected promise"); });
+
+// "Keyboard asleep": the browser is not sending this page any keys (a browser bubble, the address bar or another
+// window has them). A page element, so it is never in the recording. Any click on the page wakes it.
+function focusCheck() {
+  $("#asleep").style.display = !document.hasFocus() && document.visibilityState === "visible" ? "block" : "none";
+  if (keyDbg) renderKeyDbg();
+}
+addEventListener("blur", () => { logKey("page lost the keyboard (window blur)"); focusCheck(); });
+addEventListener("focus", () => { logKey("page has the keyboard again (window focus)"); focusCheck(); });
+document.addEventListener("visibilitychange", focusCheck);
+document.addEventListener("focusin", e => { if (e.target !== document.body) logKey("focus moved to " + elName(e.target)); });
+setInterval(focusCheck, 500);
+
+// Focus belongs to the open typing panel, to a control in the open settings panel, or to nothing (the body).
+function homeFocus() {
+  const a = document.activeElement, inp = $("#entryInput");
+  if (entryOpen()) { if (a !== inp) inp.focus(); }
+  else if (lyOpen()) { if (!lyPanel.contains(a)) $("#lyText").focus(); }
+  else if (a && a !== document.body && a.blur && !(settingsOpen() && settingsEl.contains(a))) a.blur();
+}
+// The one place a panel opens or closes: "entry" (Shift+T / G text box), "lyrics" (Shift+L) or "settings".
+function setPanel(name, on, mode) {
+  const a = document.activeElement;
+  if (a && a !== document.body && a.blur) a.blur();   // let go BEFORE hiding: Chrome can leave focus on a hidden input
+  if (name === "settings") {
+    if (on) { syncSettings(); refreshDevices(); audioCtx?.resume(); }
+    settingsEl.classList.toggle("open", on);
+    settingsEl.inert = !on;
+  } else {
+    const showEntry = on && name === "entry", showLy = on && name === "lyrics";   // the two typing panels never overlap
+    entryMode = showEntry ? (mode === "target" ? "target" : "text") : null;
+    if (showEntry) {
+      $("#entryLabel").textContent = entryMode === "target"
+        ? "Target sentence: say it and watch each word light up"
+        : "Text to fill the silhouette";
+      $("#entryInput").value = entryMode === "target" ? (target || "") : current;
+    }
+    if (showLy) fillLyricsPanel();
+    $("#entry").style.display = showEntry ? "flex" : "none";
+    lyPanel.style.display = showLy ? "flex" : "none";
+    if (showEntry) { $("#entryInput").focus(); $("#entryInput").select(); }
   }
-  if (e.key === "Escape") {                       // panic key: back to the plain whole-body silhouette
+  homeFocus();
+  logKey(`${name} ${on ? "opened" : "closed"}`);
+}
+addEventListener("pointerdown", e => {
+  kickMedia(true);
+  if (!document.hasFocus()) window.focus();
+  logKey("click on " + elName(e.target));
+}, true);
+// after any click outside the start screen and the open settings panel, focus goes back where it belongs
+addEventListener("click", e => {
+  if ($("#start")?.contains(e.target) || (settingsOpen() && settingsEl.contains(e.target))) return;
+  homeFocus();
+}, true);
+
+// Which key was pressed. Normally e.key; on a non-Latin keyboard layout or with an input method on (Korean, Chinese,
+// Greek...), e.key is not the Latin letter, so go by the physical key instead, or every letter shortcut goes dead.
+const CODE_KEYS = { Comma: ",", BracketLeft: "[", BracketRight: "]", Minus: "-", Equal: "=" };
+function keyName(e) {
+  const key = e.key || "", c = e.code || "";
+  if (key.length === 1 && key.charCodeAt(0) < 127) return key.toLowerCase();
+  if (key.length > 1 && !/^(Process|Dead|Unidentified)$/.test(key)) return key.toLowerCase();   // Arrow keys, Enter...
+  if (e.altKey) return key.toLowerCase();
+  return /^Key[A-Z]$/.test(c) ? c[3].toLowerCase() : CODE_KEYS[c] ?? key.toLowerCase();
+}
+const MOD_KEYS = new Set(["Shift", "Control", "Alt", "Meta", "CapsLock"]);
+function onKey(e) {
+  kickMedia(true);
+  let out, before = keyFlags();   // the state the key arrived in
+  try { out = routeKey(e); }
+  catch (err) {
+    console.error("Speech Silhouette key handler:", err);
+    jsErrors++; lastErr = String(err?.message || err);
+    out = "ERROR " + lastErr;
+    if (!keyErrToasted) { keyErrToasted = true; toast("That key hit an error (details in the console). The keyboard still works."); }
+  }
+  if (MOD_KEYS.has(e.key) && !/^start/.test(out)) return;
+  const name = (e.shiftKey ? "Shift+" : "") + (e.ctrlKey ? "Ctrl+" : "") + (e.altKey ? "Opt+" : "") + (e.metaKey ? "Cmd+" : "")
+    + (e.key === " " ? "Space" : e.key) + (e.code ? ` (${e.code})` : "") + (e.repeat ? " repeat" : "");
+  logKey(`key ${name} on ${elName(e.target)} [${before}] -> ${out}`);
+}
+addEventListener("keydown", onKey, true);
+
+function routeKey(e) {
+  const key = e.key || "";
+  // start screen: any key starts the app (the language menu there keeps its own keys)
+  if (!begun && $("#start")) {
+    if (e.target.tagName === "SELECT") return "start screen: language menu";
+    begin();
+    return "start screen: starting the camera";
+  }
+  if ((e.metaKey || e.ctrlKey) && key === ",") { e.preventDefault(); toggleSettings(); return "settings toggled"; }
+  // 1. the Shift+T / G text box, only while it is on screen
+  if (entryOpen()) {
+    const inp = $("#entryInput");
+    if (key === "Escape") { e.preventDefault(); closeEntry(); return "text box: cancelled"; }
+    if (key === "Enter" && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); commitEntry(inp.value); return "text box: set"; }
+    if (key === "Tab") e.preventDefault();
+    if (document.activeElement !== inp) inp.focus();   // clicked away: the box is still open, so typing still lands in it
+    return "text box: typing";
+  }
+  // 2. the lyrics panel, only while it is on screen
+  if (lyOpen()) {
+    const a = document.activeElement, inside = lyPanel.contains(a);
+    const inText = inside && (a.tagName === "TEXTAREA" || a.type === "text");
+    if (key === "Escape" || (e.shiftKey && keyName(e) === "l" && !inText && !e.metaKey && !e.ctrlKey)) {
+      e.preventDefault(); closeLyrics(); return "lyrics panel: closed";
+    }
+    if (key === "Enter" && (e.metaKey || e.ctrlKey)) {
+      e.preventDefault(); readLyricsPanel(); if (lyStart()) closeLyrics();
+      return "lyrics panel: start";
+    }
+    if (!inside) $("#lyText").focus();                 // clicked away: the panel is still open
+    return "lyrics panel: typing";
+  }
+  // 3. everything else is a shortcut
+  const sOpen = settingsOpen();
+  if (key === "Escape" && sOpen) { closeSettings(); return "settings closed"; }
+  if (e.metaKey || e.ctrlKey) return "left to the browser (Cmd or Ctrl held)";
+  // No element keeps the keyboard by holding focus. A menu, checkbox, slider or button that still has it lets go and
+  // the key runs as a shortcut (a letter must not pick a menu option: S in "Text goes on" once chose Strings only).
+  // With settings open, arrows, space, Enter and Tab still work the focused settings control.
+  const a = document.activeElement;
+  if (a && a !== document.body && a !== document.documentElement) {
+    if (sOpen && settingsEl.contains(a) && /^(Arrow|Enter$| $|Tab$)/.test(key)) return "settings control " + elName(a);
+    if (/^(SELECT|INPUT|BUTTON|TEXTAREA)$/.test(a.tagName)) e.preventDefault();
+    a.blur?.();
+  }
+  if (key === "Tab" && !sOpen) { e.preventDefault(); return "Tab ignored (nothing to tab to)"; }
+  if (key === "Escape") {                         // panic key: back to the plain whole-body silhouette
     if (handMode || stringsOnly || fxOff || pz) {
       handMode = stringsOnly = false; fxOff = false; if (pz) puzzleToggle();
       savePrefs(); toast("Back to whole body");
+      return "Esc: back to whole body";
     }
-    return;
+    return "Esc: nothing to close";
   }
-  const k = e.key.toLowerCase();
+  const k = keyName(e);
+  return shortcut(e, k) || "shortcut " + (e.shiftKey ? "Shift+" : "") + (k === " " ? "Space" : k);
+}
+function shortcut(e, k) {
   if (k === ",") { toggleSettings(); return; }
   if (e.shiftKey && k === "l") { e.preventDefault(); openLyrics(); return; }
   if (lyOn) {
@@ -1872,7 +2042,8 @@ addEventListener("keydown", e => {
   else if (k === "o" && e.shiftKey) setStringsOnly(!stringsOnly);
   else if (k === "h") { const h = $("#hud"); h.style.opacity = h.style.opacity === "0" ? 1 : 0; }
   else if (k === "l") setLang(LANGS[(LANGS.indexOf(lang) + 1) % LANGS.length]);
-});
+  else return "no shortcut on this key";
+}
 
 let begun = false;
 async function begin() {
@@ -1903,11 +2074,8 @@ updateCaption();                                 // saved caption on/off
 // The camera comes up on its own: straight away when Chrome already has camera and mic permission (every visit
 // after the first), otherwise on the Start button or any key, Shift+L included, so the lyrics panel can open over
 // a running camera.
-addEventListener("keydown", e => {
-  if (begun || !document.querySelector("#start") || e.target.tagName === "SELECT") return;
-  e.stopPropagation();   // this key only starts the app
-  begin();
-}, true);
+// (that key is handled in routeKey(), the one keyboard handler: on the start screen a key only starts the app)
+focusCheck(); renderKeyDbg();
 (async () => {
   try {
     const [c, m] = await Promise.all(["camera", "microphone"].map(name => navigator.permissions.query({ name })));
