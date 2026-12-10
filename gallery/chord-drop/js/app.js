@@ -407,6 +407,7 @@
     $('#countIn').value = String(song.countIn);
     $('#hearChords').checked = song.hearChords !== false;
     $('#writeOut').checked = !!song.writeOut;
+    $('#fitPage').checked = !!song.fitPage;
     $('#showWords').checked = song.showLyrics !== false;
     syncTempo();
   }
@@ -1602,11 +1603,52 @@
     renderChart();
     const t = document.title;
     document.title = song.title || 'Chord chart';
+    const { fit, cols } = song.fitPage ? fitScale() : { fit: 1, cols: false };
+    document.body.classList.toggle('fit-page', fit < 1);
+    document.body.classList.toggle('fit-cols', fit < 1 && cols);
+    $('#sheet').style.setProperty('--fit', fit);
     window.print();
+    document.body.classList.remove('fit-page', 'fit-cols');
     document.title = t;
+    if (fit < 0.55) toast(`Shrunk to ${Math.round(fit * 100)}% to fit one page. Check it's still big enough to read.`);
     ui.sel = keepSel;
     renderChart();
     if (missing.length) toast(`Heads up: ${missing.join(', ')} ${missing.length === 1 ? "isn't" : "aren't"} tapped yet, so ${missing.length === 1 ? 'it prints' : 'they print'} one chord per bar.`);
+  }
+
+  // How much the chart has to shrink to fit one letter page: lay it out at the printed width
+  // (7.5in of 8.5, margins from @page in app.css), measure, and scale to the 9.9in that's left.
+  // Spacing between sections doesn't shrink with the music, so measure again at the new size and tighten.
+  // A song that has to shrink past 60% also tries two columns, and prints whichever comes out bigger.
+  function fitScale() {
+    const sheet = $('#sheet'), body = document.body;
+    const pageH = 9.9 * 96 * 0.97; // a little room for rounding in the print engine
+    const tighten = (start, cols) => {
+      body.classList.toggle('fit-cols', cols);
+      body.classList.add('fit-page');
+      let fit = start;
+      sheet.style.setProperty('--fit', fit);
+      let h = sheet.scrollHeight;
+      for (let n = 0; n < 8 && h > pageH && fit > 0.3; n++) {
+        fit = Math.max(0.3, fit * Math.min(0.995, (pageH / h) * 0.995));
+        sheet.style.setProperty('--fit', fit);
+        h = sheet.scrollHeight;
+      }
+      return fit;
+    };
+    sheet.classList.add('measure-print');
+    body.classList.remove('fit-page', 'fit-cols');
+    let best = { fit: 1, cols: false };
+    if (sheet.scrollHeight > pageH) {
+      best = { fit: tighten(1, false), cols: false };
+      if (best.fit < 0.6) {
+        const two = tighten((720 - 22) / 2 / 720, true);
+        if (two > best.fit + 0.02) best = { fit: two, cols: true };
+      }
+    }
+    sheet.classList.remove('measure-print');
+    body.classList.remove('fit-page', 'fit-cols');
+    return best;
   }
 
   /* ---------- tap timing ---------- */
@@ -1720,6 +1762,7 @@
   $('#btnImportWords').addEventListener('click', importWords);
   $('#btnImportWords2').addEventListener('click', importWords);
   $('#showWords').addEventListener('change', (e) => { song.showLyrics = e.target.checked; save(); renderChart(); });
+  $('#fitPage').addEventListener('change', (e) => { song.fitPage = e.target.checked; save(); });
   $('#writeOut').addEventListener('change', (e) => { song.writeOut = e.target.checked; save(); stopAll(); refresh(); });
   $$('#modeSeg button').forEach((b) => b.addEventListener('click', () => { song.notation = b.dataset.mode; save(); refresh(); }));
 

@@ -400,8 +400,26 @@ svg .lyric:hover { fill: var(--blue-deep); }
 
 /* ---- the PDF ---- */
 
+/* Fit on one page: printSheet measures the chart laid out like this, at the printed width */
+.sheet.measure-print { width: 720px; padding: 0; border: none; box-shadow: none; max-height: none; overflow: visible; }
+.sheet.measure-print .sec { margin-top: 16pt; }
+.sheet.measure-print .sec-note { display: none; }
+/* the music scales with the sheet's width; the text headings and the space between sections shrink by the same amount (body.fit-page is on only while printing) */
+body.fit-page .sheet { width: calc(var(--fit, 1) * 100%); margin: 0 auto; }
+body.fit-page .sheet.measure-print { width: calc(var(--fit, 1) * 720px); }
+body.fit-page .sheet-head, body.fit-page .sheet-meta, body.fit-page .sheet-form, body.fit-page .sec-head { zoom: var(--fit, 1); }
+body.fit-page .sheet .sec { margin-top: calc(16pt * var(--fit, 1)); }
+/* two columns, for a long song that would otherwise shrink to a strip down the middle of the page */
+body.fit-page.fit-cols .sheet, body.fit-page.fit-cols .sheet.measure-print { column-count: 2; column-gap: 22px; }
+body.fit-page.fit-cols .sheet { width: 100%; }
+body.fit-page.fit-cols .sheet.measure-print { width: 720px; }
+body.fit-page.fit-cols .sheet-head, body.fit-page.fit-cols .sheet-meta, body.fit-page.fit-cols .sheet-form { column-span: all; }
+body.fit-page.fit-cols .sheet .sec { width: calc(var(--fit, 1) * 720px); max-width: 100%; break-inside: avoid; page-break-inside: avoid; }
+body.fit-page.fit-cols .sheet .sec:first-of-type { margin-top: calc(16pt * var(--fit, 1)); }
+
 @media print {
   @page { size: letter; margin: 0.55in 0.5in; }
+  body.fit-page .sec, body.fit-page svg.sys { break-inside: auto; page-break-inside: auto; }
   html, body { background: #fff; font-size: 12pt; }
   .top, .steps, .chart-bar, .edit-bar, .sheet-tip, .toast, .modal, .sec-note { display: none !important; }
   .layout { display: block; padding: 0; max-width: none; }
