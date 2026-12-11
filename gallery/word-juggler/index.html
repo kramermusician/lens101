@@ -404,12 +404,18 @@ function stopListening() {
   listening = false; document.body.classList.remove("listening"); prayerCooldown = performance.now() / 1000 + 1.5;
   if (rec) { const r = rec; rec = null; r.onend = r.onerror = r.onresult = null; try { r.abort(); } catch (e) {} }
 }
-function heard(text) {
+// One word said alone is hard for the recogniser: "resume" can come back as "res you may".
+// So ask for several guesses and take the best one that is a single whole word.
+function pickSpoken(alts) {
+  const clean = t => t.replace(/[.,!?;:"。，！？]+$/, "");
+  return alts.find(t => clean(t).split(/\s+/).length === 1 && [...clean(t)].length <= 16) || alts[0] || "";
+}
+function heard(text, top) {
   const w = firstWord(text); stopListening();
   if (!w) { flash("I did not hear a word"); return null; }
   const x = Math.max(bounds.x0 + 80, Math.min(bounds.x1 - 80, prayerAt.x)), y = Math.max(bounds.y0 + 80, Math.min(bounds.y1 - 80, prayerAt.y));
   const b = addWord(w, x, y);
-  if (b) { b.vy = 260; b.a = 0; b.wv = 0; flash(`you said "${w}"`); } else flash("5 words is the limit: burn one or remove one first");
+  if (b) { b.vy = 260; b.a = 0; b.wv = 0; flash(top && top.toLowerCase() !== w.toLowerCase() ? `you said "${w}" (first guess: "${top}")` : `you said "${w}"`); } else flash("5 words is the limit: burn one or remove one first");
   return b;
 }
 function startListening(now) {
@@ -419,8 +425,12 @@ function startListening(now) {
   if (!SR) { flash("saying a word needs Chrome: type the word for now"); return; }
   listening = true; listenUntil = now + LISTEN_TIME; document.body.classList.add("listening");
   try {
-    rec = new SR(); rec.lang = navigator.language || "en-US"; rec.interimResults = false; rec.maxAlternatives = 1;
-    rec.onresult = e => heard(e.results[0][0].transcript);
+    rec = new SR(); rec.lang = navigator.language || "en-US"; rec.interimResults = false; rec.maxAlternatives = 6;
+    rec.onresult = e => {
+      const r = e.results[0], alts = Array.from({ length: r.length }, (_, i) => String(r[i].transcript || "").trim()).filter(Boolean);
+      console.log("Word Juggler heard:", alts);
+      heard(pickSpoken(alts), alts[0]);
+    };
     rec.onerror = e => { flash(e.error === "not-allowed" || e.error === "service-not-allowed" ? "the microphone is blocked for this page" : "I did not hear a word"); stopListening(); };
     rec.onend = () => { if (listening) { flash("I did not hear a word"); stopListening(); } };
     rec.start();
@@ -447,31 +457,39 @@ const beamTex = canvasTex(4, 64, x => { const g = x.createLinearGradient(0, 0, 0
 // light is added to the colour only: plain additive blending also raises the canvas alpha, which darkens the video behind
 const LIGHT = { transparent: true, depthTest: false, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor };
 const glowMat = (map, color) => new THREE.MeshBasicMaterial({ map, color, ...LIGHT });
+// The beam itself is painted, not added light: added light vanishes over a bright room or a white wall.
+const solidMat = map => new THREE.MeshBasicMaterial({ map, transparent: true, depthTest: false, depthWrite: false });
+const fireBeamTex = canvasTex(4, 64, x => { const g = x.createLinearGradient(0, 0, 0, 64);
+  [[0, "rgba(150,10,0,0)"], [0.14, "rgba(190,25,0,.8)"], [0.3, "rgba(255,95,10,.97)"], [0.42, "#ffc531"], [0.5, "#fffbe6"], [0.58, "#ffc531"], [0.7, "rgba(255,95,10,.97)"], [0.86, "rgba(190,25,0,.8)"], [1, "rgba(150,10,0,0)"]].forEach(([t, c]) => g.addColorStop(t, c));
+  x.fillStyle = g; x.fillRect(0, 0, 4, 64); });
+const fireDotTex = canvasTex(96, 96, x => { const g = x.createRadialGradient(48, 48, 0, 48, 48, 48);
+  [[0, "#fffbe6"], [0.22, "rgba(255,214,90,.97)"], [0.5, "rgba(255,105,15,.75)"], [0.8, "rgba(200,30,0,.3)"], [1, "rgba(160,10,0,0)"]].forEach(([t, c]) => g.addColorStop(t, c));
+  x.fillStyle = g; x.fillRect(0, 0, 96, 96); });
 const unitPlane = new THREE.PlaneGeometry(1, 1);
 for (const h of hands.slice(0, 2)) {
   const g = new THREE.Group(), beam = new THREE.Group();
-  const glow = new THREE.Mesh(unitPlane, glowMat(beamTex, 0xff4a12)), mid = new THREE.Mesh(unitPlane, glowMat(beamTex, 0xff9a2e)), core = new THREE.Mesh(unitPlane, glowMat(beamTex, 0xfff3c4));
-  const flare = new THREE.Mesh(unitPlane, glowMat(dotTex, 0xffa040)), impact = new THREE.Mesh(unitPlane, glowMat(dotTex, 0xffc060));
-  [glow, mid, core, flare, impact].forEach(m => { m.renderOrder = 8; });
-  beam.add(glow, mid, core); g.add(beam, flare, impact); g.visible = false; scene.add(g);
-  h.laser = { g, beam, glow, mid, core, flare, impact };
+  const glow = new THREE.Mesh(unitPlane, glowMat(beamTex, 0xff4a12)), body = new THREE.Mesh(unitPlane, solidMat(fireBeamTex));
+  const flare = new THREE.Mesh(unitPlane, solidMat(fireDotTex)), impact = new THREE.Mesh(unitPlane, solidMat(fireDotTex));
+  glow.renderOrder = 7; [body, flare, impact].forEach(m => { m.renderOrder = 8; });
+  beam.add(glow, body); g.add(beam, flare, impact); g.visible = false; scene.add(g);
+  h.laser = { g, beam, glow, body, flare, impact };
 }
-// sparks: one pool of glowing points, additive, so a dead spark is simply black
+// sparks: one pool of points; each fades out through its own alpha
 const PMAX = 1200, parts = Array.from({ length: PMAX }, () => ({ life: 0, max: 1, x: 0, y: 0, vx: 0, vy: 0, g: 0 }));
-const pPos = new Float32Array(PMAX * 3), pCol = new Float32Array(PMAX * 3), pGeo = new THREE.BufferGeometry();
-pGeo.setAttribute("position", new THREE.BufferAttribute(pPos, 3)); pGeo.setAttribute("color", new THREE.BufferAttribute(pCol, 3));
-const points = new THREE.Points(pGeo, new THREE.PointsMaterial({ size: 20, map: dotTex, vertexColors: true, ...LIGHT }));
+const pPos = new Float32Array(PMAX * 3), pCol = new Float32Array(PMAX * 4), pGeo = new THREE.BufferGeometry();
+pGeo.setAttribute("position", new THREE.BufferAttribute(pPos, 3)); pGeo.setAttribute("color", new THREE.BufferAttribute(pCol, 4));
+const points = new THREE.Points(pGeo, new THREE.PointsMaterial({ size: 20, map: dotTex, vertexColors: true, transparent: true, depthTest: false, depthWrite: false }));
 points.frustumCulled = false; points.renderOrder = 9; scene.add(points);
 let pNext = 0;
 function spark(x, y, vx, vy, life, g) { const q = parts[pNext]; pNext = (pNext + 1) % PMAX; q.x = x; q.y = y; q.vx = vx; q.vy = vy; q.life = q.max = life; q.g = g; }
 function updateSparks(dt) {
   for (let i = 0; i < PMAX; i++) {
-    const q = parts[i], j = i * 3;
-    if (q.life <= 0) { pCol[j] = pCol[j + 1] = pCol[j + 2] = 0; continue; }
+    const q = parts[i], j = i * 3, c = i * 4;
+    if (q.life <= 0) { pCol[c + 3] = 0; continue; }
     q.life -= dt; q.vy -= q.g * dt; q.x += q.vx * dt; q.y += q.vy * dt;
     const k = Math.max(q.life / q.max, 0);
     pPos[j] = q.x; pPos[j + 1] = q.y; pPos[j + 2] = 140;
-    pCol[j] = Math.min(1, k * 2.4); pCol[j + 1] = Math.min(1, k * k * 1.3); pCol[j + 2] = k * k * k * k * 0.7;   // white-yellow, then orange, then red
+    pCol[c] = 1; pCol[c + 1] = 0.2 + 0.8 * k * k; pCol[c + 2] = k * k * k * k * 0.75; pCol[c + 3] = Math.min(1, k * 1.8);   // white-yellow, then orange, then red, then gone
   }
   pGeo.attributes.position.needsUpdate = true; pGeo.attributes.color.needsUpdate = true;
 }
@@ -508,15 +526,15 @@ function updateLasers(now, dt) {
     L.g.visible = can; if (!can) continue;
     const dx = Math.cos(h.ang), dy = Math.sin(h.ang), ox = h.tipX + dx * 14, oy = h.tipY + dy * 14;
     const fl = 0.9 + 0.1 * Math.sin(now * 37) + 0.06 * Math.sin(now * 91);   // a gentle flicker, never a flash
-    L.flare.position.set(ox, oy, 130); L.flare.scale.setScalar((26 + 80 * h.charge) * fl);
+    L.flare.position.set(ox, oy, 130); L.flare.scale.setScalar((30 + 90 * h.charge) * fl);
     const on = h.charge >= 1; L.beam.visible = L.impact.visible = on;
     if (!on) { if (Math.random() < dt * 40) spark(ox + (Math.random() - 0.5) * 50, oy + (Math.random() - 0.5) * 50, -dx * 40, -dy * 40, 0.25, 0); continue; }
     firing = true;
     const hit = castBeam(ox, oy, dx, dy), len = hit.word ? hit.t : 4000;
     L.beam.position.set(ox + dx * len / 2, oy + dy * len / 2, 125); L.beam.rotation.z = h.ang;
-    L.glow.scale.set(len, 78 * fl, 1); L.mid.scale.set(len, 34 * fl, 1); L.core.scale.set(len, 11 * fl, 1);
+    L.glow.scale.set(len, 96 * fl, 1); L.body.scale.set(len, (40 + 6 * Math.sin(now * 23)) * fl, 1);
     const ex = ox + dx * len, ey = oy + dy * len;
-    L.impact.visible = !!hit.word; L.impact.position.set(ex, ey, 132); L.impact.scale.setScalar(120 * fl);
+    L.impact.visible = !!hit.word; L.impact.position.set(ex, ey, 132); L.impact.scale.setScalar(150 * fl);
     for (let n = Math.random() < dt * 90 ? 1 : 0; n > 0; n--) {   // embers drifting off the beam
       const t = Math.random() * Math.min(len, 1600), side = (Math.random() - 0.5) * 16;
       spark(ox + dx * t - dy * side, oy + dy * t + dx * side, (Math.random() - 0.5) * 60, 30 + Math.random() * 70, 0.35 + Math.random() * 0.3, -120);
