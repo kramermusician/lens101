@@ -151,12 +151,41 @@ function counterHtml(n) {
     'Some numbers change its sound (一本 いっぽん, 三本 さんぼん).</p>';
 }
 
+// furigana: the reading of each kanji run, found by matching the word's spelling against its kana.
+// 食べる with たべる: the kana run べる must match, so the kanji 食 gets た. Tested on the raw word, because
+// hira() turns ヶ into ゖ.
+var KANJI_RAW = /[㐀-䶿一-鿿豈-﫿々〆ヶ]/;
+function furi(n) {
+  if (n._fu !== undefined) return n._fu;
+  var runs = [], cur = '', ck = null;
+  Array.from(n.w || '').forEach(function (ch) {
+    var k = KANJI_RAW.test(ch);
+    if (ck === null || k === ck) cur += ch; else { runs.push({ t: cur, k: ck }); cur = ch; }
+    ck = k;
+  });
+  if (cur) runs.push({ t: cur, k: ck });
+  if (!runs.some(function (r) { return r.k; })) return (n._fu = null);
+  var kana = hira(n.kana || ''), m = new RegExp('^' + runs.map(function (r) { return r.k ? '(.+?)' : P.reEsc(hira(r.t)); }).join('') + '$').exec(kana), g = 1;
+  n._fu = m ? runs.map(function (r) { return r.k ? { t: r.t, r: m[g++] } : { t: r.t }; }) : [{ t: n.w, r: kana, fb: true }];
+  return n._fu;
+}
+function ruby(n) {
+  var f = furi(n);
+  if (!f) return esc(n.w);
+  return f.map(function (sg) { return sg.r ? '<ruby>' + esc(sg.t) + '<rt>' + esc(sg.r) + '</rt></ruby>' : esc(sg.t); }).join('');
+}
+
 P.langs.ja = {
   code: 'ja', name: '日本語', en: 'Japanese', htmlLang: 'ja',
   font: '-apple-system, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", "Helvetica Neue", Arial, sans-serif',
   placeholder: 'Kanji, kana, romaji (tabemashita) or English: to eat',
   strip: /^(to (be )?|the |a |an )/,
   toggle: 'Romaji',
+  ruby: ruby,
+  furi: furi,
+  reading: function (n) { return furi(n) || []; },
+  rubySmall: function (n) { return n.rom || ''; },
+  readingIsSec: false,
   display: function (n) { return n.w; },
   small: function (n) { return n.kana && n.kana !== n.w ? n.kana : (n.rom || ''); },
   keys: function (n, push) {

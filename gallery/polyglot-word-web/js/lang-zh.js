@@ -68,12 +68,34 @@ function mwHtml(n) {
   }).join('<span class="slash">/</span>') + '</div><p class="note">Say a number, then the measure word, then the noun: <span class="nw">一' + esc(n.mw[0][0]) + esc(n.w) + '</span>, <span class="nw">两' + esc(n.mw[0][0]) + esc(n.w) + '</span>.</p>';
 }
 
+// pinyin over each character, for routes: one <ruby> per character when the syllables line up with the
+// characters (they do for every word in the data), else the whole word with its pinyin over it
+function lined(n) {
+  var chars = Array.from(n.w || ''), sy = syl(n.py);
+  return chars.length && chars.length === sy.length && chars.every(function (c) { return HAN.test(c); }) ? { chars: chars, sy: sy } : null;
+}
+function ruby(n) {
+  if (!n.py) return esc(n.w);
+  var ln = lined(n);
+  if (ln) { var t = tones(n); return ln.chars.map(function (ch, i) { return '<ruby>' + esc(ch) + '<rt class="sec t' + t[i] + '">' + esc(ln.sy[i]) + '</rt></ruby>'; }).join(''); }
+  return '<ruby>' + esc(n.w) + '<rt class="sec">' + pyHtml(n) + '</rt></ruby>';
+}
+function reading(n) {
+  if (!n.py) return [];
+  var ln = lined(n);
+  if (ln) { var t = tones(n); return ln.chars.map(function (ch, i) { return { t: ch, r: ln.sy[i], tone: t[i] }; }); }
+  return [{ t: n.w, r: n.py }];
+}
+
 P.langs.zh = {
   code: 'zh', name: '中文', en: 'Chinese', htmlLang: 'zh-Hans',
   font: '-apple-system, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", "Helvetica Neue", Arial, sans-serif',
   placeholder: 'Characters, pinyin (ni3hao3, nihao) or English: friend, to eat',
   strip: /^(to (be )?|the |a |an )/,
   toggle: 'Pinyin',
+  ruby: ruby,
+  reading: reading,
+  readingIsSec: true,
   display: function (n) { return n.w; },
   small: function (n) { return n.py || ''; },
   keys: function (n, push) {

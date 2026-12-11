@@ -45,10 +45,22 @@
   #legend i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin: 0 5px 0 0; }
   #legend u { display: inline-block; width: 16px; height: 0; border-top: 2px solid; margin: 0 5px 3px 0; text-decoration: none; }
   #legend span { margin-right: 11px; white-space: nowrap; }
-  #hint { position: absolute; right: 14px; bottom: 12px; font-size: 12px; color: var(--dim); }
+  #hint { position: absolute; right: 14px; top: 14px; max-width: calc(100% - 230px); text-align: right; line-height: 1.5; font-size: 12px; color: var(--dim); pointer-events: none; }
   #detourWrap { position: absolute; left: 14px; top: 12px; font-size: 12px; color: var(--dim); display: flex; gap: 8px; align-items: center; background: rgba(27,29,35,.82); padding: 6px 10px; border-radius: 8px; border: 1px solid var(--line); }
   .route { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 8px 10px; margin-bottom: 6px; background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; }
-  .route.first { border-color: var(--accent); }
+  .route { cursor: pointer; }
+  .route.on { border-color: var(--accent); background: rgba(255,255,255,.045); }
+  .route:not(.on):hover { border-color: var(--dim); }
+  .route:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .route .leg { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; width: 100%; }
+  .chip.meet { text-decoration: underline; text-decoration-color: var(--accent); text-underline-offset: 3px; }
+  .route ruby rt, .rel ruby rt { font-size: .58em; letter-spacing: 0; }
+  #panel h2 ruby rt { font-size: .38em; font-weight: 400; letter-spacing: 0; }
+  .route .chip { line-height: 1.9; }
+  .legHead { font-size: 12px; color: var(--dim); margin: 10px 0 5px; text-transform: uppercase; letter-spacing: .06em; }
+  .wordsLine { display: flex; align-items: center; gap: 10px; margin: 16px 0 4px; padding: 8px 10px; background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; }
+  .wordsLine span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .wordsLine button { font-size: 12px; padding: 3px 10px; border-radius: 20px; white-space: nowrap; }
   .route .arrow { color: var(--dim); font-size: 12px; }
   .bridgeAmp { color: var(--accent); font-weight: 400; }
   #suggest .bridgeRow b { margin-right: 4px; } #suggest .bridgeRow small { margin-right: 10px; }
@@ -113,9 +125,12 @@
   #aboutView .key i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; }
   #aboutView .key u { display: inline-block; width: 18px; border-top: 3px solid; margin: 0 6px 4px 0; text-decoration: none; }
   #aboutView .key span { margin-right: 14px; white-space: nowrap; }
+  #aboutView pre.code { font: 13px/1.5 ui-monospace, Menlo, monospace; background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; overflow-x: auto; white-space: pre; margin: 8px 0 12px; }
+  #aboutView .live { color: var(--accent); font-variant-numeric: tabular-nums; }
   #aboutView .soft { color: var(--dim); font-size: 14px; }
   /* Polyglot additions */
   :root { --t1: #e08a8a; --t2: #e2b366; --t3: #8fc98d; --t4: #82aee0; --t5: #8d929c; }
+  body.lang-en { font-family: -apple-system, "Helvetica Neue", "PingFang SC", "Hiragino Sans", "Apple SD Gothic Neo", Arial, sans-serif; }
   body.lang-ko { font-family: -apple-system, "Helvetica Neue", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", Arial, sans-serif; }
   body.lang-zh { font-family: -apple-system, "Helvetica Neue", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", Arial, sans-serif; }
   .w-ko { font-family: -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif; }
@@ -198,7 +213,7 @@
   <header>
     <h1>Polyglot <span>Word Web</span></h1>
     <div class="seg" id="langs">
-      <button data-l="fr" title="French">Français</button><button data-l="es" title="Spanish">Español</button><button data-l="ko" title="Korean">한국어</button><button data-l="zh" title="Chinese">中文</button><button data-l="ja" title="Japanese">日本語</button><button data-l="sr" title="Serbian">Српски</button><button data-l="el" title="Greek">Ελληνικά</button>
+      <button data-l="en" title="English">English</button><button data-l="fr" title="French">Français</button><button data-l="es" title="Spanish">Español</button><button data-l="ko" title="Korean">한국어</button><button data-l="zh" title="Chinese">中文</button><button data-l="ja" title="Japanese">日本語</button><button data-l="sr" title="Serbian">Српски</button><button data-l="el" title="Greek">Ελληνικά</button>
     </div>
     <div id="searchWrap">
       <input id="search" type="text" placeholder="" autocomplete="off" autocapitalize="off" spellcheck="false">
@@ -226,7 +241,7 @@
       <div class="seg"><button data-d="0" class="on">0</button><button data-d="1">1</button><button data-d="2">2</button></div>
     </div>
     <div id="legend"></div>
-    <div id="hint">click a dot to open it &middot; drag to move &middot; scroll to zoom &middot; dream, improvise: the web between two words</div>
+    <div id="hint">click a dot to open it &middot; drag to move &middot; scroll to zoom &middot; dream, improvise, jazz: the web that joins two or three words</div>
   </div>
 
   <aside id="panel"></aside>
@@ -234,15 +249,18 @@
 </div>
 
 <!-- No libraries and no network. The data files (data/<lang>.js) are added by js/app.js when a language is picked. -->
-<script src="js/common.js?v=202612082004"></script>
-<script src="js/lang-fr.js?v=202612082004"></script>
-<script src="js/lang-es.js?v=202612082004"></script>
-<script src="js/lang-ko.js?v=202612082004"></script>
-<script src="js/lang-zh.js?v=202612082004"></script>
-<script src="js/lang-ja.js?v=202612082004"></script>
-<script src="js/lang-sr.js?v=202612082004"></script>
-<script src="js/lang-el.js?v=202612082004"></script>
-<script src="js/speak.js?v=202612082004"></script>
-<script src="js/app.js?v=202612082004"></script>
+<script src="js/common.js?v=202612111226"></script>
+<script src="js/lang-en.js?v=202612111226"></script>
+<script src="js/lang-fr.js?v=202612111226"></script>
+<script src="js/lang-es.js?v=202612111226"></script>
+<script src="js/lang-ko.js?v=202612111226"></script>
+<script src="js/lang-zh.js?v=202612111226"></script>
+<script src="js/lang-ja.js?v=202612111226"></script>
+<script src="js/lang-sr.js?v=202612111226"></script>
+<script src="js/lang-el.js?v=202612111226"></script>
+<script src="js/speak.js?v=202612111226"></script>
+<script src="js/routes.js?v=202612111226"></script>
+<script src="js/about-code.js?v=202612111226"></script>
+<script src="js/app.js?v=202612111226"></script>
 </body>
 </html>

@@ -10,7 +10,7 @@ var S = P.speak = { ok: !!(synth && window.SpeechSynthesisUtterance) };
 if (!S.ok) { S.decorate = function () {}; S.handle = function () { return false; }; return; }
 
 // BCP 47 tags each language accepts, best first
-var TAGS = { fr: ['fr-FR', 'fr'], es: ['es-ES', 'es-MX', 'es-US', 'es'], ko: ['ko-KR', 'ko'], zh: ['zh-CN', 'zh-TW', 'zh'],
+var TAGS = { en: ['en-US', 'en-GB', 'en'], fr: ['fr-FR', 'fr'], es: ['es-ES', 'es-MX', 'es-US', 'es'], ko: ['ko-KR', 'ko'], zh: ['zh-CN', 'zh-TW', 'zh'],
              ja: ['ja-JP', 'ja'], sr: ['sr-RS', 'sr', 'hr-HR', 'hr', 'bs'], el: ['el-GR', 'el'] };
 // Mac voices that are jokes or effects, never picked on their own
 var NOVELTY = /^(Grandma|Grandpa|Rocko|Shelley|Sandy|Eddy|Flo|Reed|Bad News|Bahh|Bells|Boing|Bubbles|Cellos|Good News|Jester|Organ|Superstar|Trinoids|Whisper|Wobble|Zarvox|Albert|Fred|Junior|Ralph|Kathy)\b/;
@@ -81,7 +81,7 @@ S.say = function (code, text, btn) {
 // the text of a form cell, without its romanization line or the other alphabet, first alternative only
 function cellText(td) {
   var c = td.cloneNode(true);
-  c.querySelectorAll('div, .sec, small, .sr-l').forEach(function (x) { x.remove(); });
+  c.querySelectorAll('div, .sec, small, .sr-l, rt').forEach(function (x) { x.remove(); });
   return (c.textContent || '').split(' / ')[0].replace(/[—–]/g, '').trim();
 }
 
@@ -139,7 +139,7 @@ document.addEventListener('change', function (ev) {
   S.say(code, P.langs[code] && P.langs[code].sayHello || '', null);
 });
 // the sample each language says when its voice is changed
-var HELLO = { fr: 'Bonjour', es: 'Hola', ko: '안녕하세요', zh: '你好', ja: 'こんにちは', sr: 'Здраво', el: 'Γεια σας' };
+var HELLO = { en: 'Hello', fr: 'Bonjour', es: 'Hola', ko: '안녕하세요', zh: '你好', ja: 'こんにちは', sr: 'Здраво', el: 'Γεια σας' };
 Object.keys(HELLO).forEach(function (c) { if (P.langs[c]) P.langs[c].sayHello = HELLO[c]; });
 // speaking is stopped when the page is left
 window.addEventListener('pagehide', function () { synth.cancel(); });
