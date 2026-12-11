@@ -95,6 +95,34 @@
   #lyrics .lyBtns { display:flex; gap:10px; }
   #lyrics .lyBtns button { flex:1; padding:10px; font-size:14px; }
   #lyrics .lyBtns .ghost { background:#222; color:#ddd; border:1px solid #444; }
+  #scenes { position:fixed; left:50%; top:50%; transform:translate(-50%,-50%); z-index:6; display:none; outline:none;
+    flex-direction:column; gap:10px; width:min(900px,94vw); max-height:92vh; overflow-y:auto; box-sizing:border-box;
+    background:rgba(17,17,17,.97); padding:18px; border:1px solid #333; border-radius:12px;
+    font:14px -apple-system, Helvetica, sans-serif; color:#ddd; }
+  #scenes h3 { margin:0; font-size:17px; display:flex; justify-content:space-between; align-items:baseline; }
+  #scenes h3 span { font-size:12px; color:#666; font-weight:400; }
+  #scenes small { color:#777; font-size:12px; line-height:1.45; }
+  #scenes .scTop { display:flex; align-items:center; gap:8px; color:#ccc; }
+  #scList { display:flex; flex-direction:column; gap:10px; }
+  .scCard { border:1px solid #333; border-radius:10px; padding:10px 12px; display:flex; flex-direction:column; gap:8px; background:#0b0b0b; }
+  .scCard.active { border-color:#7ee0a4; box-shadow:0 0 0 1px #7ee0a4 inset; }
+  .scHead { display:flex; align-items:center; gap:6px; }
+  .scHead b { flex:0 0 30px; text-align:center; font-size:18px; color:#7ee0a4; }
+  .scCard input[type=text], .scCard input[type=number] { padding:6px 9px; background:#000; color:#fff; border:1px solid #555;
+    border-radius:8px; font:14px -apple-system, Helvetica, sans-serif; }
+  .scHead input { flex:1; }
+  .scCard button { padding:6px 10px; font-size:13px; background:#222; color:#ddd; border:1px solid #444; }
+  .scCard button.go { background:#fff; color:#000; border-color:#fff; }
+  .scCard button:disabled { opacity:.35; cursor:default; }
+  .scText { display:flex; align-items:center; gap:8px; }
+  .scText input { flex:1; font-size:16px !important; }
+  .scCard label { color:#999; font-size:13px; display:flex; align-items:center; gap:6px; }
+  .scGrid { display:flex; flex-wrap:wrap; gap:8px 16px; align-items:center; }
+  .scGrid select { font-size:13px; padding:5px 8px; }
+  .scGrid input[type=number] { width:58px; }
+  #scenes .scBtns { display:flex; gap:10px; }
+  #scenes .scBtns button { flex:1; padding:10px; font-size:14px; }
+  #scenes .scBtns .ghost { background:#222; color:#ddd; border:1px solid #444; }
   #asleep { position:fixed; top:46px; left:50%; transform:translateX(-50%); z-index:9; display:none; pointer-events:none;
     padding:7px 16px; border-radius:999px; background:#ffd27a; color:#000; box-shadow:0 2px 14px rgba(0,0,0,.6);
     font:700 15px -apple-system, Helvetica, sans-serif; white-space:nowrap; }
@@ -113,7 +141,7 @@
   <b>Languages</b> E English · F French · S Spanish · O Portuguese · I Italian · J Japanese · C Chinese · K Korean · T Thai · L next<br>
   <b>R</b> record · <b>⌘,</b> settings · <b>G</b> target sentence · <b>X</b> effect off/on (plain camera) · <b>W</b> whirl · <b>Z</b> explode · <b>M</b> body swap (camera background, body made of text) · <b>⇧X</b> reset target · <b>⇧T</b> type text (locked until ⇧T again)<br>
   <b>⇧C</b> caption · <b>V</b> camera · <b>⇧S</b> strings · <b>↑↓</b> text size (double tap = big jump) · <b>←→</b> text effect · <b>[ ]</b> silhouette threshold<br>
-  <b>⇧P</b> save snapshot · <b>⇧F</b> fullscreen · <b>⇧H</b> hand mode (text only on your hands) · <b>⇧O</b> only strings · <b>Esc</b> back to whole body · <b>Tab</b> next scene of Kramer's custom setup (when it is on in settings) · <b>H</b> this help<br>
+  <b>⇧P</b> save snapshot · <b>⇧F</b> fullscreen · <b>⇧H</b> hand mode (text only on your hands) · <b>⇧O</b> only strings · <b>Esc</b> back to whole body · <b>⇧N</b> scene builder · <b>Tab / ⇧Tab</b> next / previous scene (when scenes are on) · <b>H</b> this help<br>
   <b>⇧L</b> lyrics: paste a song, lines follow your voice · <b>Space / PgDn</b> next line · <b>PgUp</b> back · <b>Home</b> first line · <b>P</b> puzzle · <b>B</b> line banner
 </div>
 <div id="lyLine"></div>
@@ -135,6 +163,13 @@
     Space or Page Down go to the next line, Page Up or Backspace go back, Home goes to line 1. ← → still change the text effect. A Bluetooth page-turner pedal set to Page Up / Page Down lets a guitarist turn lines with a foot.</small>
   <div class="lyBtns"><button id="lyStart">Start lyrics</button><button id="lyOff" class="ghost">Lyrics off</button></div>
 </div>
+<div id="scenes" tabindex="-1">
+  <h3>Scene builder <span>⇧N or Esc to close · Tab moves between boxes here</span></h3>
+  <div class="scTop"><input type="checkbox" id="scOn"> <span>Scenes on: Tab plays the next scene, Shift+Tab the one before, and the last loops back to the first</span></div>
+  <small>Each scene sets everything below at once. Leave the text empty for live speech. Go shows a scene now. Editing the scene that is on screen changes it live. Every reload starts on scene 1.</small>
+  <div id="scList"></div>
+  <div class="scBtns"><button id="scAdd" class="ghost">+ Add a scene (starts from what's on screen now)</button><button id="scDone">Done</button></div>
+</div>
 <div id="toast"></div>
 <div id="asleep">Keyboard asleep. Click anywhere to wake it</div>
 <pre id="keydbg" title="Click to copy the whole key log"></pre>
@@ -155,8 +190,8 @@
   <hr>
   <label for="setWhere">Text goes on (⇧H hands, ⇧O strings)</label>
   <select id="setWhere"><option value="body">Whole body</option><option value="hands">Hands only</option><option value="strings">Strings between fingertips only</option></select>
-  <div class="row"><input type="checkbox" id="setKramer"> <span>Kramer's custom setup (TEDx pitch). Tab switches scene, Shift+Tab goes back</span></div>
-  <small>Scene 1: only strings, "APT - 아파트". Scene 2: whole body, text size 6, Camera vivid, "Is AI the end of learning??". Every reload starts at scene 1.</small>
+  <div class="row"><input type="checkbox" id="setScenes"> <span>Scenes: Tab plays the next one, Shift+Tab the one before</span></div>
+  <button id="setSceneBtn">Scene builder (⇧N)</button>
   <label for="setFx">Text effect</label>
   <select id="setFx"></select>
   <label for="setSize">Text size <span id="sizeVal"></span></label>
@@ -282,10 +317,9 @@ const EFFECTS = [
 let effect = 0;
 let lastArrow = { key: "", t: 0 };
 let camBg = false, pipOn = true;   // M: body swap, the real camera stays behind and only the body becomes text
-// Kramer's custom setup (TEDx pitch, 2026-12-11): scene 1 strings only "APT - 아파트"; Tab -> scene 2 whole body,
-// size 6, Camera vivid, "Is AI the end of learning??". kramerBase = scene 1's own size and effect, kept apart from scene 2's.
-const KRAMER_SCENES = { 1: "APT - 아파트", 2: "Is AI the end of learning??" };
-let kramerSetup = false, kramerScene = 1, kramerBase = null;
+// Scenes (⇧N scene builder, 2026-12-11; grew out of Kramer's two-scene TEDx setup): Tab / Shift+Tab step through
+// them in a loop. The scene list has its own localStorage key; scenesOn is a pref; sceneIdx always starts at 0.
+let scenesOn = false, sceneIdx = 0, oldKramerBase = null;
 let micId = "", camId = "", speechFollows = true, recAudio = true, recCaption = true, bigShare = 15;
 try {
   const saved = JSON.parse(localStorage.getItem("speech-silhouette") || "{}");
@@ -306,14 +340,14 @@ try {
   if (saved.recAudio === false) recAudio = false;
   if (saved.recCaption === false) recCaption = false;
   if (saved.bigShare >= 0 && saved.bigShare <= 40) bigShare = saved.bigShare;
-  if (saved.kramerSetup) kramerSetup = true;
-  if (saved.kramerBase && saved.kramerBase.fontSize) kramerBase = saved.kramerBase;
+  if (saved.scenesOn || saved.kramerSetup) scenesOn = true;              // kramerSetup: the two-scene version, same idea
+  if (saved.kramerBase && saved.kramerBase.fontSize) oldKramerBase = saved.kramerBase;
 } catch {}
 function savePrefs() {
   try {
     localStorage.setItem("speech-silhouette",
       JSON.stringify({ fontSize, camBg, effect, micId, camId, speechFollows, recAudio, recCaption, bigShare,
-        showCaption, showStrings, pip: pipOn, HI, lang, handMode, stringsOnly, pinned, kramerSetup, kramerBase }));
+        showCaption, showStrings, pip: pipOn, HI, lang, handMode, stringsOnly, pinned, scenesOn }));
   } catch {}
 }
 
@@ -832,35 +866,146 @@ function setStringsOnly(on) {
   savePrefs(); toast(on ? "Only strings: text between your fingertips (⇧O to go back)" : "Only strings off: whole body");
 }
 
-// ---------- Kramer's custom setup (settings checkbox; Tab / Shift+Tab switch scenes) ----------
-function kramerApply(n, quiet) {
-  if (n === 2 && kramerScene === 1) kramerBase = { fontSize, effect };   // remember scene 1's size and effect
-  kramerScene = n;
+// ---------- scenes (⇧N scene builder; Tab / Shift+Tab step through them in a loop) ----------
+// A scene: { name, text, where: body|hands|strings, size, effect (by name), camBg, strings, caption, big }.
+// Empty text = live speech. Applying a scene sets every one of those at once and clears lyrics, target, X and puzzle.
+const SCENES_KEY = "speech-silhouette-scenes";
+const WHERE_OPTS = [["body", "Whole body"], ["hands", "Hands only"], ["strings", "Strings only"]];
+const fxIdx = name => Math.max(0, EFFECTS.findIndex(f => f.name === name));
+const sceneNow = () => ({ name: "", text: pinned || "", where: handMode ? "hands" : stringsOnly ? "strings" : "body",
+  size: fontSize, effect: EFFECTS[effect].name, camBg, strings: showStrings, caption: showCaption, big: bigShare });
+let scenes = null;
+try { const v = JSON.parse(localStorage.getItem(SCENES_KEY) || "null"); if (Array.isArray(v) && v.length) scenes = v; } catch {}
+if (!scenes) {
+  // first run: Kramer's two TEDx pitch scenes (2026-12-11)
+  const base = sceneNow();
+  scenes = [
+    { ...base, name: "APT", text: "APT - 아파트", where: "strings",
+      size: oldKramerBase?.fontSize || (fontSize === 6 ? 13 : fontSize),
+      effect: EFFECTS[oldKramerBase?.effect]?.name || base.effect },
+    { ...base, name: "The question", text: "Is AI the end of learning??", where: "body", size: 6, effect: "Camera vivid" },
+  ];
+}
+function saveScenes() { try { localStorage.setItem(SCENES_KEY, JSON.stringify(scenes)); } catch {} }
+function sceneLabel(i) {
+  const sc = scenes[i], t = sc.name || sc.text || "live speech";
+  return `Scene ${i + 1}/${scenes.length}: ${t}`;
+}
+function applyScene(i, quiet) {
+  if (!scenes.length) return;
+  sceneIdx = ((i % scenes.length) + scenes.length) % scenes.length;
+  const sc = scenes[sceneIdx];
   if (lyOn) lyStop();
   if (target) setTarget("");
   fxOff = false; if (pz) puzzleToggle();
-  if (n === 1) {
-    handMode = false; stringsOnly = true;
-    if (kramerBase) { fontSize = kramerBase.fontSize; effect = kramerBase.effect; }
-  } else {
-    handMode = false; stringsOnly = false;
-    fontSize = 6; effect = EFFECTS.findIndex(f => f.name === "Camera vivid");
-  }
-  pinned = KRAMER_SCENES[n]; setCurrent(pinned);   // setCurrent re-measures the grid for the Korean
+  handMode = sc.where === "hands"; stringsOnly = sc.where === "strings";
+  fontSize = Math.max(6, Math.min(72, Math.round(+sc.size) || 13));
+  effect = fxIdx(sc.effect);
+  camBg = !!sc.camBg; showStrings = !!sc.strings; showCaption = sc.caption !== false;
+  bigShare = Math.max(0, Math.min(40, Math.round(+sc.big) || 0));
+  pinned = (sc.text || "").trim() ? sc.text : null;
+  setCurrent(pinned || "");          // re-measures the grid (Korean, Chinese) and redraws the caption
   savePrefs();
   if (settingsOpen()) syncSettings();
-  if (!quiet) toast(n === 1 ? "Scene 1: APT" : "Scene 2: Is AI the end of learning??");
+  markActiveScene();
+  if (!quiet) toast(sceneLabel(sceneIdx));
 }
-function setKramerSetup(on) {
-  kramerSetup = on;
-  if (on) { kramerBase = { fontSize, effect }; kramerApply(1, true); toast("Kramer's custom setup on: scene 1. Tab for scene 2"); }
+function setScenesOn(on) {
+  scenesOn = on; savePrefs(); syncSceneToggles();
+  if (on) { applyScene(0, true); toast(sceneLabel(0) + "  (Tab for the next)"); }
   else {
-    if (kramerBase) { fontSize = kramerBase.fontSize; effect = kramerBase.effect; }
-    stringsOnly = false; pinned = null; setCurrent(""); savePrefs();
+    handMode = stringsOnly = false; pinned = null; setCurrent(""); savePrefs();
     if (settingsOpen()) syncSettings();
-    toast("Kramer's custom setup off: whole body, live speech");
+    markActiveScene();
+    toast("Scenes off: whole body, live speech");
   }
 }
+function syncSceneToggles() { $("#setScenes").checked = scenesOn; $("#scOn").checked = scenesOn; }
+
+// the pane
+const scPanel = $("#scenes"), scList = $("#scList");
+const scOpen = () => scPanel.style.display === "flex";
+function openScenes() { setPanel("scenes", true); }
+function closeScenes() { setPanel("scenes", false); }
+function markActiveScene() {
+  scList.querySelectorAll(".scCard").forEach((c, i) => c.classList.toggle("active", scenesOn && i === sceneIdx));
+}
+function renderScenes() {
+  const opts = list => list.map(([v, t]) => `<option value="${esc(String(v))}">${esc(t)}</option>`).join("");
+  const fxOpts = opts(EFFECTS.map(f => [f.name, f.name])), whereOpts = opts(WHERE_OPTS);
+  scList.textContent = "";
+  scenes.forEach((sc, i) => {
+    const card = document.createElement("div");
+    card.className = "scCard"; card.dataset.i = i;
+    card.innerHTML = `
+      <div class="scHead"><b>${i + 1}</b>
+        <input data-f="name" type="text" autocomplete="off" spellcheck="false" placeholder="Scene name (optional, only you see it)">
+        <button data-a="go" class="go" title="Show this scene now">Go</button>
+        <button data-a="up" title="Move up" ${i === 0 ? "disabled" : ""}>↑</button>
+        <button data-a="down" title="Move down" ${i === scenes.length - 1 ? "disabled" : ""}>↓</button>
+        <button data-a="dup" title="Duplicate this scene">Copy</button>
+        <button data-a="del" title="Delete this scene" ${scenes.length === 1 ? "disabled" : ""}>Delete</button></div>
+      <div class="scText"><label>Text</label><input data-f="text" type="text" autocomplete="off" spellcheck="false" placeholder="Leave empty for live speech"></div>
+      <div class="scGrid">
+        <label>Goes on <select data-f="where">${whereOpts}</select></label>
+        <label>Size <input data-f="size" type="number" min="6" max="72" step="1"></label>
+        <label>Effect <select data-f="effect">${fxOpts}</select></label>
+        <label>Big words % <input data-f="big" type="number" min="0" max="40" step="1"></label>
+        <label><input data-f="camBg" type="checkbox"> Body swap</label>
+        <label><input data-f="strings" type="checkbox"> Fingertip strings</label>
+        <label><input data-f="caption" type="checkbox"> Caption</label>
+      </div>`;
+    for (const el of card.querySelectorAll("[data-f]")) {
+      const f = el.dataset.f, v = sc[f];
+      if (el.type === "checkbox") el.checked = f === "caption" ? v !== false : !!v;
+      else el.value = v ?? "";
+    }
+    scList.appendChild(card);
+  });
+  syncSceneToggles();
+  markActiveScene();
+}
+function onSceneField(e) {
+  const el = e.target, f = el.dataset?.f, card = el.closest?.(".scCard");
+  if (!f || !card) return;
+  const i = +card.dataset.i, sc = scenes[i];
+  if (el.type === "number") { if (el.value === "") return; sc[f] = +el.value; }
+  else sc[f] = el.type === "checkbox" ? el.checked : el.value;
+  saveScenes();
+  if (scenesOn && i === sceneIdx) applyScene(i, true);   // the scene on screen changes live
+}
+scList.addEventListener("input", onSceneField);
+scList.addEventListener("change", onSceneField);
+let delArmed = null, delTimer;
+scList.addEventListener("click", e => {
+  const btn = e.target.closest?.("button[data-a]");
+  if (!btn || btn.disabled) return;
+  const a = btn.dataset.a, i = +btn.closest(".scCard").dataset.i, cur = scenes[sceneIdx];
+  if (a === "go") {
+    if (!scenesOn) { scenesOn = true; savePrefs(); syncSceneToggles(); }
+    applyScene(i);
+    return;
+  }
+  if (a === "del" && delArmed !== btn) {                 // two clicks to delete, no confirm() (it freezes the camera)
+    delArmed = btn; btn.textContent = "Sure?";
+    clearTimeout(delTimer); delTimer = setTimeout(() => { if (delArmed === btn) { btn.textContent = "Delete"; delArmed = null; } }, 2500);
+    return;
+  }
+  if (a === "up" && i > 0) [scenes[i - 1], scenes[i]] = [scenes[i], scenes[i - 1]];
+  else if (a === "down" && i < scenes.length - 1) [scenes[i + 1], scenes[i]] = [scenes[i], scenes[i + 1]];
+  else if (a === "dup") scenes.splice(i + 1, 0, { ...scenes[i], name: scenes[i].name ? scenes[i].name + " copy" : "" });
+  else if (a === "del") { scenes.splice(i, 1); delArmed = null; }
+  const k = scenes.indexOf(cur);
+  sceneIdx = k >= 0 ? k : Math.min(sceneIdx, scenes.length - 1);
+  saveScenes(); renderScenes();
+});
+$("#scAdd").onclick = () => {
+  scenes.push(sceneNow()); saveScenes(); renderScenes();
+  const last = scList.lastElementChild;
+  last?.scrollIntoView({ block: "nearest" }); last?.querySelector('[data-f="text"]')?.focus();
+};
+$("#scDone").onclick = () => closeScenes();
+$("#scOn").onchange = e => setScenesOn(e.target.checked);
 
 // ---------- drawing ----------
 function source() {
@@ -1749,7 +1894,7 @@ async function refreshDevices() {
 function syncSettings() {
   fillSelect($("#setLang"), LANG_OPTS, lang);
   $("#setWhere").value = handMode ? "hands" : stringsOnly ? "strings" : "body";
-  $("#setKramer").checked = kramerSetup;
+  $("#setScenes").checked = scenesOn;
   fillSelect($("#setFx"), EFFECTS.map((f, i) => [i, f.name]), effect);
   $("#setSize").value = fontSize; $("#sizeVal").textContent = fontSize;
   $("#setHi").value = HI; $("#hiVal").textContent = HI;
@@ -1796,7 +1941,8 @@ $("#setWhere").onchange = e => {
   else { handMode = stringsOnly = false; savePrefs(); toast("Text on the whole body"); }
 };
 $("#setFx").onchange = e => { effect = +e.target.value; savePrefs(); };
-$("#setKramer").onchange = e => setKramerSetup(e.target.checked);
+$("#setScenes").onchange = e => setScenesOn(e.target.checked);
+$("#setSceneBtn").onclick = () => { closeSettings(); openScenes(); };
 $("#setSize").oninput = e => { fontSize = +e.target.value; $("#sizeVal").textContent = fontSize; setFont(); savePrefs(); };
 $("#setHi").oninput = e => { HI = +e.target.value; $("#hiVal").textContent = HI; savePrefs(); };
 $("#setCaption").onchange = e => { showCaption = e.target.checked; updateCaption(); savePrefs(); };
@@ -1858,7 +2004,8 @@ function keyFlags() {
     if (pinned) f.push("pinned");
     if (handMode) f.push("hands");
     if (stringsOnly) f.push("strings-only");
-    if (kramerSetup) f.push("kramer-scene-" + kramerScene);
+    if (scOpen()) f.push("scenes-panel");
+    if (scenesOn) f.push("scene-" + (sceneIdx + 1));
     if (fxOff) f.push("fx-off");
     if (pz) f.push("puzzle");
     if (lyOn) f.push("lyrics-on");
@@ -1907,9 +2054,10 @@ function homeFocus() {
   const a = document.activeElement, inp = $("#entryInput");
   if (entryOpen()) { if (a !== inp) inp.focus(); }
   else if (lyOpen()) { if (!lyPanel.contains(a)) $("#lyText").focus(); }
+  else if (scOpen()) { if (!scPanel.contains(a)) scPanel.focus(); }
   else if (a && a !== document.body && a.blur && !(settingsOpen() && settingsEl.contains(a))) a.blur();
 }
-// The one place a panel opens or closes: "entry" (Shift+T / G text box), "lyrics" (Shift+L) or "settings".
+// The one place a panel opens or closes: "entry" (Shift+T / G text box), "lyrics" (Shift+L), "scenes" (Shift+N) or "settings".
 function setPanel(name, on, mode) {
   const a = document.activeElement;
   if (a && a !== document.body && a.blur) a.blur();   // let go BEFORE hiding: Chrome can leave focus on a hidden input
@@ -1918,7 +2066,7 @@ function setPanel(name, on, mode) {
     settingsEl.classList.toggle("open", on);
     settingsEl.inert = !on;
   } else {
-    const showEntry = on && name === "entry", showLy = on && name === "lyrics";   // the two typing panels never overlap
+    const showEntry = on && name === "entry", showLy = on && name === "lyrics", showSc = on && name === "scenes";   // the typing panels never overlap
     entryMode = showEntry ? (mode === "target" ? "target" : "text") : null;
     if (showEntry) {
       $("#entryLabel").textContent = entryMode === "target"
@@ -1929,6 +2077,8 @@ function setPanel(name, on, mode) {
     if (showLy) fillLyricsPanel();
     $("#entry").style.display = showEntry ? "flex" : "none";
     lyPanel.style.display = showLy ? "flex" : "none";
+    if (showSc) renderScenes();
+    scPanel.style.display = showSc ? "flex" : "none";
     if (showEntry) { $("#entryInput").focus(); $("#entryInput").select(); }
   }
   homeFocus();
@@ -2005,6 +2155,16 @@ function routeKey(e) {
     if (!inside) $("#lyText").focus();                 // clicked away: the panel is still open
     return "lyrics panel: typing";
   }
+  // 2b. the scene builder, only while it is on screen (Tab moves between its boxes)
+  if (scOpen()) {
+    const a = document.activeElement, inside = scPanel.contains(a);
+    const inText = inside && a.tagName === "INPUT" && (a.type === "text" || a.type === "number");
+    if (key === "Escape" || (e.shiftKey && keyName(e) === "n" && !inText && !e.metaKey && !e.ctrlKey)) {
+      e.preventDefault(); closeScenes(); return "scene builder: closed";
+    }
+    if (!inside) scPanel.focus();                      // clicked away: the pane is still open
+    return "scene builder: typing";
+  }
   // 3. everything else is a shortcut
   const sOpen = settingsOpen();
   if (key === "Escape" && sOpen) { closeSettings(); return "settings closed"; }
@@ -2018,12 +2178,11 @@ function routeKey(e) {
     if (/^(SELECT|INPUT|BUTTON|TEXTAREA)$/.test(a.tagName)) e.preventDefault();
     a.blur?.();
   }
-  if (key === "Tab" && !sOpen && kramerSetup) {
+  if (key === "Tab" && !sOpen && scenesOn && scenes.length) {
     e.preventDefault();
     if (e.repeat) return "Tab held (scene stays)";
-    const n = e.shiftKey ? 1 : kramerScene === 1 ? 2 : 1;
-    kramerApply(n);
-    return "Kramer's setup: scene " + n;
+    applyScene(sceneIdx + (e.shiftKey ? -1 : 1));
+    return "scene " + (sceneIdx + 1);
   }
   if (key === "Tab" && !sOpen) { e.preventDefault(); return "Tab ignored (nothing to tab to)"; }
   if (key === "Escape") {                         // panic key: back to the plain whole-body silhouette
@@ -2040,6 +2199,7 @@ function routeKey(e) {
 function shortcut(e, k) {
   if (k === ",") { toggleSettings(); return; }
   if (e.shiftKey && k === "l") { e.preventDefault(); openLyrics(); return; }
+  if (e.shiftKey && k === "n") { e.preventDefault(); openScenes(); return; }
   if (lyOn) {
     // page-turner pedals: set them to Page Down / Page Up; the arrows stay on text size and effect
     if (e.key === " " || e.key === "PageDown") { e.preventDefault(); lyGo(lyIdx + 1, "pedal"); return; }
@@ -2124,7 +2284,7 @@ updateCaption();                                 // saved caption on/off
 // a running camera.
 // (that key is handled in routeKey(), the one keyboard handler: on the start screen a key only starts the app)
 focusCheck(); renderKeyDbg();
-if (kramerSetup) kramerApply(1, true);           // the custom setup always opens on scene 1 (APT)
+if (scenesOn) applyScene(0, true);               // scenes always open on scene 1
 (async () => {
   try {
     const [c, m] = await Promise.all(["camera", "microphone"].map(name => navigator.permissions.query({ name })));
