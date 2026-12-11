@@ -28,6 +28,7 @@
   #help ul{margin:0;padding-left:20px}
   #help li{margin:3px 0}
   body.nohelp #help{display:none}
+  body.listening #state span{background:#e0795a;color:#fff;font-size:24px;padding:10px 22px}
   #state{position:fixed;top:70px;left:0;right:0;text-align:center;pointer-events:none;z-index:4}
   #state span{display:inline-block;background:rgba(30,27,24,.7);color:#f6eedd;font-size:19px;padding:7px 16px;border-radius:999px}
 </style>
@@ -53,6 +54,8 @@
     <li>Open your fingers to let go. The word falls, so throw it to your other hand.</li>
     <li>Pinch one word with two hands to move it, turn it and stretch it. Let go with both hands and it stays frozen in the air.</li>
     <li>Pinch a frozen word with one hand and gravity comes back.</li>
+    <li>Laser hand: hold one hand flat with the fingers together, not a fist. A laser shoots from your fingertips. Keep it on a word to burn the word away.</li>
+    <li>Say a word: put your palms together like a prayer and hold for a moment. When it says listening, say one word. The first word you say drops in between your hands.</li>
     <li>No camera? Drag a word with the mouse. Hold Shift when you let go to freeze it.</li>
   </ul>
 </div>
@@ -68,6 +71,7 @@ const PALETTE = [0xe0795a, 0xe2b13c, 0x6fa287, 0x4d8fb8, 0xa06fa8];
 const ICE = new THREE.Color(0xbfe6fa), ICE_SIDE = new THREE.Color(0x3f7da3);
 const REST = 0.5, MU = 0.5, MAX_SPEED = 2400, GRACE = 0.45;
 const TAU = Math.PI * 2;
+const HOT = new THREE.Color(0xffd27a), CHARGE_TIME = 0.35, BURN_TIME = 0.6;
 
 const video = document.getElementById("v"), stateText = document.getElementById("stateText");
 const $ = id => document.getElementById(id);
@@ -144,19 +148,19 @@ function buildMesh(text, hex) {
     w = m.width / 2; h = (asc + desc) / 2;
   }
   h = Math.max(h, size * 0.6);
-  return { group, w, h, front, sideMat, base, side };
+  return { group, w, h, front, sideMat, base, side, iceFront: base.clone().lerp(ICE, 0.72) };
 }
 
-function addWord(text) {
+function addWord(text, px, py) {   // px, py: where to drop it (a spoken word appears between the hands)
   if (words.length >= MAX_WORDS) return null;
   const hex = PALETTE[colorNext++ % PALETTE.length];
   const m = buildMesh(text, hex);
   const visW = bounds.x1 - bounds.x0;
   const b = {
     text, hex, ...m, w0: m.w, h0: m.h, s: Math.min(1, visW * 0.6 / m.w),
-    x: (bounds.x0 + bounds.x1) / 2 + (Math.random() - 0.5) * visW * 0.4, y: bounds.y1 - m.h,
+    x: px ?? (bounds.x0 + bounds.x1) / 2 + (Math.random() - 0.5) * visW * 0.4, y: py ?? bounds.y1 - m.h,
     vx: (Math.random() - 0.5) * 200, vy: 0, a: (Math.random() - 0.5) * 0.3, wv: (Math.random() - 0.5) * 0.8,
-    tilt: 0, tiltV: 0, state: "free", mode: "", holders: [], graceUntil: 0, two: null, im: 0, ii: 0, circles: [],
+    tilt: 0, tiltV: 0, heat: 0, hit: false, state: "free", mode: "", holders: [], graceUntil: 0, two: null, im: 0, ii: 0, circles: [],
   };
   dims(b); scene.add(b.group); words.push(b); renderChips();
   return b;
@@ -177,10 +181,7 @@ function dims(b) {   // collision shape: a row of circles along the word
   b.mass = b.w * b.h; b.inertia = b.mass * (b.w * b.w + b.h * b.h) / 12;
 }
 function setLook(b) {
-  const frozen = b.state === "frozen";
-  b.front.color.copy(frozen ? b.base.clone().lerp(ICE, 0.72) : b.base);
-  b.sideMat.color.copy(frozen ? ICE_SIDE : b.side);
-  renderChips();
+  renderChips();   // the 3D colours are set every frame in draw()
 }
 function freeze(b) {
   b.state = "frozen"; b.mode = ""; b.vx = b.vy = b.wv = 0; b.two = null; setLook(b);
@@ -220,6 +221,7 @@ function flash(m) { flashMsg = m; flashUntil = performance.now() + 2200; }
 const hands = [0, 1, 2].map(i => ({
   id: i, mouse: i === 2, seen: -1, lastT: 0, pinch: false, openFrames: 0, shift: false,
   px: 0, py: 0, tx: 0, ty: 0, palmX: 0, palmY: 0, vx: 0, vy: 0, holding: null, off: { x: 0, y: 0 }, marker: null,
+  hs: 100, straight: false, flat: false, flatOff: 0, charge: 0, noLaserUntil: 0, tipX: 0, tipY: 0, ttx: 0, tty: 0, ang: 0, tang: 0, laser: null,
 }));
 const ringGeo = new THREE.RingGeometry(15, 21, 32), dotGeo = new THREE.CircleGeometry(15, 24);
 for (const h of hands.slice(0, 2)) {
@@ -235,7 +237,12 @@ function onHands(landmarks, t) {
   const dets = landmarks.slice(0, 2).map(lm => {
     const p = i => ({ x: (1 - lm[i].x) * W, y: (1 - lm[i].y) * H });   // mirrored, y up
     const p4 = p(4), p8 = p(8), p0 = p(0), p5 = p(5), p9 = p(9), p17 = p(17);
+    // flat hand: four fingers straight and side by side
+    const P = lm.map((_, i) => p(i)), d2 = (a, b) => dist(P[a].x, P[a].y, P[b].x, P[b].y), hs = Math.max(d2(0, 9), 1);
+    const straight = [[5, 6, 8], [9, 10, 12], [13, 14, 16], [17, 18, 20]].every(([m, q, t]) => d2(t, 0) > d2(q, 0) * 1.15 && d2(t, m) > hs * (m === 17 ? 0.4 : 0.55));
     return {
+      hs, straight, together: Math.max(d2(8, 12), d2(12, 16), d2(16, 20) / 1.3) / hs,
+      tipX: P[12].x, tipY: P[12].y, ang: Math.atan2(P[12].y - P[9].y, P[12].x - P[9].x),
       x: (p4.x + p8.x) / 2, y: (p4.y + p8.y) / 2,
       palmX: (p0.x + p5.x + p17.x) / 3, palmY: (p0.y + p5.y + p17.y) / 3,
       ratio: dist(p4.x, p4.y, p8.x, p8.y) / Math.max(dist(p0.x, p0.y, p9.x, p9.y), 1),
@@ -253,7 +260,7 @@ function onHands(landmarks, t) {
   for (let i = 0; i < 2; i++) {
     const h = hands[i], d = pick[i]; if (!d) continue;
     const dt = t - h.lastT;
-    if (!fresh(h) || dt <= 0) { h.vx = h.vy = 0; h.px = d.x; h.py = d.y; h.pinch = false; }
+    if (!fresh(h) || dt <= 0) { h.vx = h.vy = 0; h.px = d.x; h.py = d.y; h.pinch = false; h.flat = false; h.tipX = d.tipX; h.tipY = d.tipY; h.ang = d.ang; }
     else {   // palm speed is the throw speed: the palm does not jump when the fingers open
       const k = 0.55;
       h.vx += ((d.palmX - h.palmX) / dt - h.vx) * k; h.vy += ((d.palmY - h.palmY) / dt - h.vy) * k;
@@ -262,6 +269,10 @@ function onHands(landmarks, t) {
     if (!h.pinch) { if (d.ratio < 0.32) { h.pinch = true; h.openFrames = 0; } }
     else if (d.ratio > 0.48) { if (++h.openFrames >= 2) h.pinch = false; }
     else h.openFrames = 0;
+    h.ttx = d.tipX; h.tty = d.tipY; h.tang = d.ang; h.hs = d.hs; h.straight = d.straight;
+    if (!h.flat) { if (d.straight && d.together < 0.32 && d.ratio > 0.55) { h.flat = true; h.flatOff = 0; } }
+    else if (!d.straight || d.together > 0.42 || d.ratio < 0.4) { if (++h.flatOff >= 2) h.flat = false; }
+    else h.flatOff = 0;
   }
 }
 
@@ -292,7 +303,8 @@ function wordAt(x, y) {
   for (const b of words) {
     const l = toLocal(b, x, y), m = 34;
     if (Math.abs(l.x) < b.w / 2 + m && Math.abs(l.y) < b.h / 2 + m) {
-      const d = Math.hypot(l.x, l.y); if (d < bestD) { best = b; bestD = d; }
+      const d = Math.hypot(l.x, l.y) * (b.holders.length === 1 ? 0.3 : 1);   // where words overlap, the one the other hand holds wins
+      if (d < bestD) { best = b; bestD = d; }
     }
   }
   return best;
@@ -318,6 +330,7 @@ function grab(h, b) {
 }
 function release(h, now) {
   const b = h.holding; h.holding = null; if (!b) return;
+  h.noLaserUntil = now + 0.6;
   b.holders.splice(b.holders.indexOf(h), 1);
   if (b.mode === "two") {
     // two hands never open in the same instant: wait a moment for the second hand before deciding
@@ -341,7 +354,7 @@ function updateHolding(now, dt) {
     const visible = now - h.seen < 0.4 || (h.mouse && h.pinch);
     if (!h.mouse) {
       const k = 1 - Math.exp(-dt * 38); h.px += (h.tx - h.px) * k; h.py += (h.ty - h.py) * k;
-      h.marker.g.visible = visible; h.marker.g.position.set(h.px, h.py, 160);
+      h.marker.g.visible = visible && !(h.flat && !h.pinch && !h.holding); h.marker.g.position.set(h.px, h.py, 160);
       h.marker.dot.visible = h.pinch;
       h.marker.mat.color.setHex(h.holding && h.holding.mode !== "one" ? 0x9fd4ef : h.pinch ? 0xffb199 : 0xffffff);
     }
@@ -374,6 +387,152 @@ function updateHolding(now, dt) {
     // a held word still pushes the others around
     b.vx = (b.x - ox) / dt; b.vy = (b.y - oy) / dt;
   }
+}
+
+// ---------- prayer pose: say a word ----------
+// Palms together for a moment turns the microphone on. The first word heard becomes a new word object.
+// Speech to text is the browser's own (Chrome sends the sound to Google for it); nothing is kept here.
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+const POSE_HOLD = 0.4, LISTEN_TIME = 7;
+let rec = null, listening = false, listenUntil = 0, poseSince = 0, poseSeen = 0, prayerCooldown = 0, closeUntil = 0;
+const prayerAt = { x: 0, y: 0 };
+function firstWord(t) {
+  const w = (t.trim().replace(/^[\s.,!?¿¡"'。，！？]+/, "").split(/\s+/)[0] || "").replace(/[.,!?;:"。，！？]+$/, "");
+  return [...w].slice(0, 16).join("");
+}
+function stopListening() {
+  listening = false; document.body.classList.remove("listening"); prayerCooldown = performance.now() / 1000 + 1.5;
+  if (rec) { const r = rec; rec = null; r.onend = r.onerror = r.onresult = null; try { r.abort(); } catch (e) {} }
+}
+function heard(text) {
+  const w = firstWord(text); stopListening();
+  if (!w) { flash("I did not hear a word"); return null; }
+  const x = Math.max(bounds.x0 + 80, Math.min(bounds.x1 - 80, prayerAt.x)), y = Math.max(bounds.y0 + 80, Math.min(bounds.y1 - 80, prayerAt.y));
+  const b = addWord(w, x, y);
+  if (b) { b.vy = 260; b.a = 0; b.wv = 0; flash(`you said "${w}"`); } else flash("5 words is the limit: burn one or remove one first");
+  return b;
+}
+function startListening(now) {
+  if (listening) return;
+  prayerCooldown = now + 2.5;
+  if (words.length >= MAX_WORDS) { flash("5 words is the limit: burn one or remove one first"); return; }
+  if (!SR) { flash("saying a word needs Chrome: type the word for now"); return; }
+  listening = true; listenUntil = now + LISTEN_TIME; document.body.classList.add("listening");
+  try {
+    rec = new SR(); rec.lang = navigator.language || "en-US"; rec.interimResults = false; rec.maxAlternatives = 1;
+    rec.onresult = e => heard(e.results[0][0].transcript);
+    rec.onerror = e => { flash(e.error === "not-allowed" || e.error === "service-not-allowed" ? "the microphone is blocked for this page" : "I did not hear a word"); stopListening(); };
+    rec.onend = () => { if (listening) { flash("I did not hear a word"); stopListening(); } };
+    rec.start();
+  } catch (e) { console.warn(e); flash("the microphone did not start"); stopListening(); }
+}
+function updatePrayer(now) {
+  const [a, b] = hands, both = now - a.seen < 0.4 && now - b.seen < 0.4;
+  if (listening && now > listenUntil) { flash("I did not hear a word"); stopListening(); }
+  if (!both) { if (now - poseSeen > 0.3) poseSince = 0; return; }
+  const hs = (a.hs + b.hs) / 2, palms = dist(a.palmX, a.palmY, b.palmX, b.palmY), tips = dist(a.ttx, a.tty, b.ttx, b.tty);
+  if (palms < hs * 2.5) closeUntil = now + 0.8;
+  const pose = palms < hs * 1.0 && tips < hs * 1.0 && (a.straight || b.straight) && !a.holding && !b.holding;
+  if (pose) {
+    poseSeen = now; if (!poseSince) poseSince = now;
+    prayerAt.x = (a.ttx + b.ttx) / 2; prayerAt.y = (a.tty + b.tty) / 2;
+    if (now - poseSince > POSE_HOLD && !listening && now > prayerCooldown) startListening(now);
+  } else if (now - poseSeen > 0.3) poseSince = 0;
+}
+
+// ---------- laser hand and fire ----------
+function canvasTex(w, h, paint) { const c = document.createElement("canvas"); c.width = w; c.height = h; paint(c.getContext("2d")); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; }
+const dotTex = canvasTex(64, 64, x => { const g = x.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, "#fff"); g.addColorStop(0.35, "rgba(255,255,255,.55)"); g.addColorStop(1, "rgba(255,255,255,0)"); x.fillStyle = g; x.fillRect(0, 0, 64, 64); });
+const beamTex = canvasTex(4, 64, x => { const g = x.createLinearGradient(0, 0, 0, 64); g.addColorStop(0, "rgba(255,255,255,0)"); g.addColorStop(0.5, "#fff"); g.addColorStop(1, "rgba(255,255,255,0)"); x.fillStyle = g; x.fillRect(0, 0, 4, 64); });
+// light is added to the colour only: plain additive blending also raises the canvas alpha, which darkens the video behind
+const LIGHT = { transparent: true, depthTest: false, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor };
+const glowMat = (map, color) => new THREE.MeshBasicMaterial({ map, color, ...LIGHT });
+const unitPlane = new THREE.PlaneGeometry(1, 1);
+for (const h of hands.slice(0, 2)) {
+  const g = new THREE.Group(), beam = new THREE.Group();
+  const glow = new THREE.Mesh(unitPlane, glowMat(beamTex, 0xff4a12)), mid = new THREE.Mesh(unitPlane, glowMat(beamTex, 0xff9a2e)), core = new THREE.Mesh(unitPlane, glowMat(beamTex, 0xfff3c4));
+  const flare = new THREE.Mesh(unitPlane, glowMat(dotTex, 0xffa040)), impact = new THREE.Mesh(unitPlane, glowMat(dotTex, 0xffc060));
+  [glow, mid, core, flare, impact].forEach(m => { m.renderOrder = 8; });
+  beam.add(glow, mid, core); g.add(beam, flare, impact); g.visible = false; scene.add(g);
+  h.laser = { g, beam, glow, mid, core, flare, impact };
+}
+// sparks: one pool of glowing points, additive, so a dead spark is simply black
+const PMAX = 1200, parts = Array.from({ length: PMAX }, () => ({ life: 0, max: 1, x: 0, y: 0, vx: 0, vy: 0, g: 0 }));
+const pPos = new Float32Array(PMAX * 3), pCol = new Float32Array(PMAX * 3), pGeo = new THREE.BufferGeometry();
+pGeo.setAttribute("position", new THREE.BufferAttribute(pPos, 3)); pGeo.setAttribute("color", new THREE.BufferAttribute(pCol, 3));
+const points = new THREE.Points(pGeo, new THREE.PointsMaterial({ size: 20, map: dotTex, vertexColors: true, ...LIGHT }));
+points.frustumCulled = false; points.renderOrder = 9; scene.add(points);
+let pNext = 0;
+function spark(x, y, vx, vy, life, g) { const q = parts[pNext]; pNext = (pNext + 1) % PMAX; q.x = x; q.y = y; q.vx = vx; q.vy = vy; q.life = q.max = life; q.g = g; }
+function updateSparks(dt) {
+  for (let i = 0; i < PMAX; i++) {
+    const q = parts[i], j = i * 3;
+    if (q.life <= 0) { pCol[j] = pCol[j + 1] = pCol[j + 2] = 0; continue; }
+    q.life -= dt; q.vy -= q.g * dt; q.x += q.vx * dt; q.y += q.vy * dt;
+    const k = Math.max(q.life / q.max, 0);
+    pPos[j] = q.x; pPos[j + 1] = q.y; pPos[j + 2] = 140;
+    pCol[j] = Math.min(1, k * 2.4); pCol[j + 1] = Math.min(1, k * k * 1.3); pCol[j + 2] = k * k * k * k * 0.7;   // white-yellow, then orange, then red
+  }
+  pGeo.attributes.position.needsUpdate = true; pGeo.attributes.color.needsUpdate = true;
+}
+function explode(b) {
+  const c = Math.cos(b.a), s = Math.sin(b.a);
+  for (let i = 0; i < 260; i++) {
+    const lx = (Math.random() - 0.5) * b.w, ly = (Math.random() - 0.5) * b.h, ang = Math.random() * TAU, sp = 120 + Math.random() * 620;
+    spark(b.x + lx * c - ly * s, b.y + lx * s + ly * c, Math.cos(ang) * sp + lx * 2, Math.sin(ang) * sp + 160, 0.5 + Math.random() * 0.9, 700);
+  }
+  flash(`"${b.text}" is burned away`);
+  removeWord(b);
+}
+function castBeam(ox, oy, dx, dy) {   // first word the beam touches
+  let best = null, bestT = Infinity;
+  for (const b of words) for (let i = 0; i < b.circles.length; i++) {
+    const [cx, cy] = circleWorld(b, i), mx = cx - ox, my = cy - oy, tc = mx * dx + my * dy, perp2 = mx * mx + my * my - tc * tc, r = b.r * 1.05;
+    if (perp2 > r * r) continue;
+    const t1 = tc + Math.sqrt(r * r - perp2); if (t1 < 0) continue;
+    const t = Math.max(0, tc - Math.sqrt(r * r - perp2));
+    if (t < bestT) { bestT = t; best = b; }
+  }
+  return { word: best, t: bestT };
+}
+let firing = false;
+function updateLasers(now, dt) {
+  for (const b of words) b.hit = false;
+  firing = false;
+  for (const h of hands.slice(0, 2)) {
+    const L = h.laser, visible = now - h.seen < 0.4;
+    const can = visible && h.flat && !h.pinch && !h.holding && now > h.noLaserUntil && now > closeUntil && !listening;   // no laser from prayer hands
+    h.charge = can ? Math.min(1, h.charge + dt / CHARGE_TIME) : 0;
+    const k = 1 - Math.exp(-dt * 30);
+    h.tipX += (h.ttx - h.tipX) * k; h.tipY += (h.tty - h.tipY) * k; h.ang += wrap(h.tang - h.ang) * k;
+    L.g.visible = can; if (!can) continue;
+    const dx = Math.cos(h.ang), dy = Math.sin(h.ang), ox = h.tipX + dx * 14, oy = h.tipY + dy * 14;
+    const fl = 0.9 + 0.1 * Math.sin(now * 37) + 0.06 * Math.sin(now * 91);   // a gentle flicker, never a flash
+    L.flare.position.set(ox, oy, 130); L.flare.scale.setScalar((26 + 80 * h.charge) * fl);
+    const on = h.charge >= 1; L.beam.visible = L.impact.visible = on;
+    if (!on) { if (Math.random() < dt * 40) spark(ox + (Math.random() - 0.5) * 50, oy + (Math.random() - 0.5) * 50, -dx * 40, -dy * 40, 0.25, 0); continue; }
+    firing = true;
+    const hit = castBeam(ox, oy, dx, dy), len = hit.word ? hit.t : 4000;
+    L.beam.position.set(ox + dx * len / 2, oy + dy * len / 2, 125); L.beam.rotation.z = h.ang;
+    L.glow.scale.set(len, 78 * fl, 1); L.mid.scale.set(len, 34 * fl, 1); L.core.scale.set(len, 11 * fl, 1);
+    const ex = ox + dx * len, ey = oy + dy * len;
+    L.impact.visible = !!hit.word; L.impact.position.set(ex, ey, 132); L.impact.scale.setScalar(120 * fl);
+    for (let n = Math.random() < dt * 90 ? 1 : 0; n > 0; n--) {   // embers drifting off the beam
+      const t = Math.random() * Math.min(len, 1600), side = (Math.random() - 0.5) * 16;
+      spark(ox + dx * t - dy * side, oy + dy * t + dx * side, (Math.random() - 0.5) * 60, 30 + Math.random() * 70, 0.35 + Math.random() * 0.3, -120);
+    }
+    if (hit.word) {
+      const b = hit.word; b.hit = true;
+      for (let n = Math.round(dt * 260 + Math.random()); n > 0; n--) {
+        const a = h.ang + Math.PI + (Math.random() - 0.5) * 2.4, sp = 120 + Math.random() * 420;
+        spark(ex, ey, Math.cos(a) * sp, Math.sin(a) * sp, 0.25 + Math.random() * 0.45, 600);
+      }
+      b.heat += dt / BURN_TIME;
+      if (b.state === "free") { b.vx += dx * 500 * dt; b.vy += dy * 500 * dt; }   // the beam pushes a little
+      if (b.heat >= 1) explode(b);
+    }
+  }
+  for (const b of words) if (!b.hit) b.heat = Math.max(0, b.heat - dt * 1.2);
 }
 
 // ---------- physics ----------
@@ -453,18 +612,25 @@ function draw(dt) {
     const moving = b.state === "free" && Math.hypot(b.vx, b.vy) > 260;
     if (!moving) { const target = Math.round(b.tilt / TAU) * TAU; b.tiltV += ((target - b.tilt) * 70 - b.tiltV * 13) * dt; }
     b.tilt += b.tiltV * dt;
-    b.group.position.set(b.x, b.y, b.state === "held" ? 50 : 0);
+    const frozen = b.state === "frozen", hot = Math.min(1, b.heat), shake = hot * 5;
+    b.front.color.copy(frozen ? b.iceFront : b.base).lerp(HOT, hot);
+    b.sideMat.color.copy(frozen ? ICE_SIDE : b.side).lerp(HOT, hot * 0.8);
+    if (b.front.emissive) b.front.emissive.setRGB(hot * 0.9, hot * 0.35, 0);
+    b.group.position.set(b.x + (Math.random() - 0.5) * shake, b.y + (Math.random() - 0.5) * shake, b.state === "held" ? 50 : 0);
     b.group.scale.setScalar(b.s);
     qz.setFromAxisAngle(Z, b.a); qx.setFromAxisAngle(X, b.tilt - 0.2);
     b.group.quaternion.copy(qz).multiply(qx);
   }
+  updateSparks(dt);
   renderer.render(scene, camera);
 }
 function status() {
   const now = performance.now();
   let m = baseMsg;
+  if (listening) { if (stateText.textContent !== "listening: say one word") stateText.textContent = "listening: say one word"; return; }
   const held = words.find(b => b.state === "held");
   if (held) m = held.mode === "one" ? "open your fingers to let it fall or throw it" : "let go with both hands to freeze it here";
+  else if (firing) m = "laser on: keep it on a word to burn it away";
   else if (now < flashUntil) m = flashMsg;
   else if (!words.length) m = camOK ? "type a word and press Enter" : baseMsg;
   if (stateText.textContent !== m) stateText.textContent = m;
@@ -482,6 +648,8 @@ function frame(nowMs) {
     try { onHands(landmarker.detectForVideo(video, nowMs).landmarks || [], now); } catch (e) { console.warn(e); }
   }
   updateHolding(now, dt);
+  updatePrayer(now);
+  updateLasers(now, dt);
   acc += dt; let n = 0;
   while (acc >= FIXED && n++ < 14) { step(FIXED); acc -= FIXED; }
   if (acc > FIXED) acc = 0;
@@ -489,7 +657,7 @@ function frame(nowMs) {
 }
 
 setSize(W, H); renderChips(); requestAnimationFrame(frame);
-window.__wj = { words, hands, addWord, onHands, bounds: () => bounds, size: () => [W, H] };   // for testing in the console
+window.__wj = { words, hands, addWord, onHands, heard, listening: () => listening, bounds: () => bounds, size: () => [W, H] };   // for testing in the console
 
 (async () => {
   try {
