@@ -113,7 +113,7 @@
   <b>Languages</b> E English · F French · S Spanish · O Portuguese · I Italian · J Japanese · C Chinese · K Korean · T Thai · L next<br>
   <b>R</b> record · <b>⌘,</b> settings · <b>G</b> target sentence · <b>X</b> effect off/on (plain camera) · <b>W</b> whirl · <b>Z</b> explode · <b>M</b> body swap (camera background, body made of text) · <b>⇧X</b> reset target · <b>⇧T</b> type text (locked until ⇧T again)<br>
   <b>⇧C</b> caption · <b>V</b> camera · <b>⇧S</b> strings · <b>↑↓</b> text size (double tap = big jump) · <b>←→</b> text effect · <b>[ ]</b> silhouette threshold<br>
-  <b>⇧P</b> save snapshot · <b>⇧F</b> fullscreen · <b>⇧H</b> hand mode (text only on your hands) · <b>⇧O</b> only strings · <b>Esc</b> back to whole body · <b>H</b> this help<br>
+  <b>⇧P</b> save snapshot · <b>⇧F</b> fullscreen · <b>⇧H</b> hand mode (text only on your hands) · <b>⇧O</b> only strings · <b>Esc</b> back to whole body · <b>Tab</b> next scene of Kramer's custom setup (when it is on in settings) · <b>H</b> this help<br>
   <b>⇧L</b> lyrics: paste a song, lines follow your voice · <b>Space / PgDn</b> next line · <b>PgUp</b> back · <b>Home</b> first line · <b>P</b> puzzle · <b>B</b> line banner
 </div>
 <div id="lyLine"></div>
@@ -155,6 +155,8 @@
   <hr>
   <label for="setWhere">Text goes on (⇧H hands, ⇧O strings)</label>
   <select id="setWhere"><option value="body">Whole body</option><option value="hands">Hands only</option><option value="strings">Strings between fingertips only</option></select>
+  <div class="row"><input type="checkbox" id="setKramer"> <span>Kramer's custom setup (TEDx pitch). Tab switches scene, Shift+Tab goes back</span></div>
+  <small>Scene 1: only strings, "APT - 아파트". Scene 2: whole body, text size 6, Camera vivid, "Is AI the end of learning??". Every reload starts at scene 1.</small>
   <label for="setFx">Text effect</label>
   <select id="setFx"></select>
   <label for="setSize">Text size <span id="sizeVal"></span></label>
@@ -280,6 +282,10 @@ const EFFECTS = [
 let effect = 0;
 let lastArrow = { key: "", t: 0 };
 let camBg = false, pipOn = true;   // M: body swap, the real camera stays behind and only the body becomes text
+// Kramer's custom setup (TEDx pitch, 2026-12-11): scene 1 strings only "APT - 아파트"; Tab -> scene 2 whole body,
+// size 6, Camera vivid, "Is AI the end of learning??". kramerBase = scene 1's own size and effect, kept apart from scene 2's.
+const KRAMER_SCENES = { 1: "APT - 아파트", 2: "Is AI the end of learning??" };
+let kramerSetup = false, kramerScene = 1, kramerBase = null;
 let micId = "", camId = "", speechFollows = true, recAudio = true, recCaption = true, bigShare = 15;
 try {
   const saved = JSON.parse(localStorage.getItem("speech-silhouette") || "{}");
@@ -300,12 +306,14 @@ try {
   if (saved.recAudio === false) recAudio = false;
   if (saved.recCaption === false) recCaption = false;
   if (saved.bigShare >= 0 && saved.bigShare <= 40) bigShare = saved.bigShare;
+  if (saved.kramerSetup) kramerSetup = true;
+  if (saved.kramerBase && saved.kramerBase.fontSize) kramerBase = saved.kramerBase;
 } catch {}
 function savePrefs() {
   try {
     localStorage.setItem("speech-silhouette",
       JSON.stringify({ fontSize, camBg, effect, micId, camId, speechFollows, recAudio, recCaption, bigShare,
-        showCaption, showStrings, pip: pipOn, HI, lang, handMode, stringsOnly, pinned }));
+        showCaption, showStrings, pip: pipOn, HI, lang, handMode, stringsOnly, pinned, kramerSetup, kramerBase }));
   } catch {}
 }
 
@@ -822,6 +830,36 @@ function setHandMode(on) {
 function setStringsOnly(on) {
   stringsOnly = on; if (on) handMode = false;
   savePrefs(); toast(on ? "Only strings: text between your fingertips (⇧O to go back)" : "Only strings off: whole body");
+}
+
+// ---------- Kramer's custom setup (settings checkbox; Tab / Shift+Tab switch scenes) ----------
+function kramerApply(n, quiet) {
+  if (n === 2 && kramerScene === 1) kramerBase = { fontSize, effect };   // remember scene 1's size and effect
+  kramerScene = n;
+  if (lyOn) lyStop();
+  if (target) setTarget("");
+  fxOff = false; if (pz) puzzleToggle();
+  if (n === 1) {
+    handMode = false; stringsOnly = true;
+    if (kramerBase) { fontSize = kramerBase.fontSize; effect = kramerBase.effect; }
+  } else {
+    handMode = false; stringsOnly = false;
+    fontSize = 6; effect = EFFECTS.findIndex(f => f.name === "Camera vivid");
+  }
+  pinned = KRAMER_SCENES[n]; setCurrent(pinned);   // setCurrent re-measures the grid for the Korean
+  savePrefs();
+  if (settingsOpen()) syncSettings();
+  if (!quiet) toast(n === 1 ? "Scene 1: APT" : "Scene 2: Is AI the end of learning??");
+}
+function setKramerSetup(on) {
+  kramerSetup = on;
+  if (on) { kramerBase = { fontSize, effect }; kramerApply(1, true); toast("Kramer's custom setup on: scene 1. Tab for scene 2"); }
+  else {
+    if (kramerBase) { fontSize = kramerBase.fontSize; effect = kramerBase.effect; }
+    stringsOnly = false; pinned = null; setCurrent(""); savePrefs();
+    if (settingsOpen()) syncSettings();
+    toast("Kramer's custom setup off: whole body, live speech");
+  }
 }
 
 // ---------- drawing ----------
@@ -1711,6 +1749,7 @@ async function refreshDevices() {
 function syncSettings() {
   fillSelect($("#setLang"), LANG_OPTS, lang);
   $("#setWhere").value = handMode ? "hands" : stringsOnly ? "strings" : "body";
+  $("#setKramer").checked = kramerSetup;
   fillSelect($("#setFx"), EFFECTS.map((f, i) => [i, f.name]), effect);
   $("#setSize").value = fontSize; $("#sizeVal").textContent = fontSize;
   $("#setHi").value = HI; $("#hiVal").textContent = HI;
@@ -1757,6 +1796,7 @@ $("#setWhere").onchange = e => {
   else { handMode = stringsOnly = false; savePrefs(); toast("Text on the whole body"); }
 };
 $("#setFx").onchange = e => { effect = +e.target.value; savePrefs(); };
+$("#setKramer").onchange = e => setKramerSetup(e.target.checked);
 $("#setSize").oninput = e => { fontSize = +e.target.value; $("#sizeVal").textContent = fontSize; setFont(); savePrefs(); };
 $("#setHi").oninput = e => { HI = +e.target.value; $("#hiVal").textContent = HI; savePrefs(); };
 $("#setCaption").onchange = e => { showCaption = e.target.checked; updateCaption(); savePrefs(); };
@@ -1818,6 +1858,7 @@ function keyFlags() {
     if (pinned) f.push("pinned");
     if (handMode) f.push("hands");
     if (stringsOnly) f.push("strings-only");
+    if (kramerSetup) f.push("kramer-scene-" + kramerScene);
     if (fxOff) f.push("fx-off");
     if (pz) f.push("puzzle");
     if (lyOn) f.push("lyrics-on");
@@ -1977,6 +2018,13 @@ function routeKey(e) {
     if (/^(SELECT|INPUT|BUTTON|TEXTAREA)$/.test(a.tagName)) e.preventDefault();
     a.blur?.();
   }
+  if (key === "Tab" && !sOpen && kramerSetup) {
+    e.preventDefault();
+    if (e.repeat) return "Tab held (scene stays)";
+    const n = e.shiftKey ? 1 : kramerScene === 1 ? 2 : 1;
+    kramerApply(n);
+    return "Kramer's setup: scene " + n;
+  }
   if (key === "Tab" && !sOpen) { e.preventDefault(); return "Tab ignored (nothing to tab to)"; }
   if (key === "Escape") {                         // panic key: back to the plain whole-body silhouette
     if (handMode || stringsOnly || fxOff || pz) {
@@ -2076,6 +2124,7 @@ updateCaption();                                 // saved caption on/off
 // a running camera.
 // (that key is handled in routeKey(), the one keyboard handler: on the start screen a key only starts the app)
 focusCheck(); renderKeyDbg();
+if (kramerSetup) kramerApply(1, true);           // the custom setup always opens on scene 1 (APT)
 (async () => {
   try {
     const [c, m] = await Promise.all(["camera", "microphone"].map(name => navigator.permissions.query({ name })));
