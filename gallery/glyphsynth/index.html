@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GlyphSynth · Typographic Fractal Studio</title>
+<meta name="description" content="Type a word and turn it into rings, infinite zooms and kaleidoscopes. Export a coloring page (PNG), a Cricut cut file (SVG) or a transparent GIF. Runs in your browser.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='3' y='3' width='26' height='26' rx='6' fill='none' stroke='%232d3640' stroke-width='3'/%3E%3Ctext x='16' y='22' font-family='sans-serif' font-weight='800' font-size='16' text-anchor='middle' fill='%232d3640'%3EG%3C/text%3E%3C/svg%3E">
+<link rel="stylesheet" href="css/app.css">
+<script src="vendor/clipper.js"></script>
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="logo" aria-hidden="true">G</span><span class="title">GlyphSynth</span><span class="sub">typographic fractal studio</span></div>
+  <input id="name" class="name" type="text" maxlength="60" aria-label="Piece name (used for file names)" placeholder="untitled">
+  <div class="group">
+    <button id="undo" class="ghost" title="Undo (Cmd/Ctrl+Z)" aria-label="Undo">&#8630; Undo</button>
+    <button id="redo" class="ghost" title="Redo (Shift+Cmd/Ctrl+Z)" aria-label="Redo">Redo &#8631;</button>
+  </div>
+  <div class="seg" role="radiogroup" aria-label="Preview">
+    <button data-preview="paper" role="radio">Paper</button>
+    <button data-preview="transparent" role="radio">Transparent</button>
+  </div>
+  <div class="group right">
+    <button id="copyLink" class="ghost" title="Copy a link that rebuilds this exact piece">Copy link</button>
+    <button id="helpBtn" class="ghost" aria-expanded="false" aria-controls="help">Help</button>
+  </div>
+</header>
+
+<aside class="dock left" aria-label="Text and lines">
+  <section>
+    <h2>Text</h2>
+    <textarea id="text" rows="2" maxlength="200" spellcheck="false" aria-label="Text"></textarea>
+    <label class="row"><span>Font</span>
+      <select id="font" aria-label="Font"></select>
+    </label>
+    <p class="hint" id="fontKind">Or drop a .ttf, .otf, .woff or .woff2 file anywhere.</p>
+    <label class="row slider" id="wghtRow"><span>Weight</span><input data-k="wght" type="range" min="100" max="900" step="10"><output></output></label>
+  </section>
+  <section>
+    <h2>Size and spacing</h2>
+    <label class="row slider"><span>Size</span><input data-k="size" type="range" min="12" max="400" step="1"><output data-unit=" pt"></output></label>
+    <button id="fitBtn" class="small">Fit to page width</button>
+    <label class="row slider"><span>Tracking</span><input data-k="tracking" type="range" min="-300" max="400" step="5"><output></output></label>
+    <label class="row slider"><span>Line height</span><input data-k="lineHeight" type="range" min="0.5" max="2" step="0.01"><output></output></label>
+    <div class="row"><span>Align</span>
+      <div class="seg small" data-seg="align"><button data-v="left">Left</button><button data-v="center">Center</button><button data-v="right">Right</button></div>
+    </div>
+    <label class="check"><input data-k="weld" type="checkbox"> Auto-weld overlapping letters</label>
+  </section>
+  <section>
+    <h2>Lines</h2>
+    <div class="row"><span>Style</span>
+      <div class="seg small" data-seg="style"><button data-v="outline">Outline</button><button data-v="solid">Solid</button></div>
+    </div>
+    <label class="row slider"><span id="strokeLabel">Line width</span><input data-k="stroke" type="range" min="0.25" max="20" step="0.25"><output data-unit=" pt"></output></label>
+    <p class="hint" id="strokeHint"></p>
+    <div class="row"><span>Corners</span>
+      <div class="seg small" data-seg="join"><button data-v="round">Round</button><button data-v="miter">Sharp</button><button data-v="bevel">Bevel</button></div>
+    </div>
+    <div class="row"><span>Line ends</span>
+      <div class="seg small" data-seg="cap"><button data-v="round">Round</button><button data-v="butt">Flat</button><button data-v="square">Square</button></div>
+    </div>
+    <label class="row"><span>Ink</span><input data-k="ink" type="color" aria-label="Ink colour"></label>
+  </section>
+  <section>
+    <h2>Page</h2>
+    <label class="row"><span>Size</span><select data-k="page" aria-label="Page size"></select></label>
+  </section>
+</aside>
+
+<main class="stage" id="stage">
+  <canvas id="view" aria-label="Artboard. Drag the word to move it; drag the round handles to move zoom and mirror centres."></canvas>
+  <div class="zoom">
+    <button id="zoomOut" class="ghost small" aria-label="Zoom out">&minus;</button>
+    <button id="zoomFit" class="ghost small">Fit</button>
+    <button id="zoomIn" class="ghost small" aria-label="Zoom in">+</button>
+  </div>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <div id="help" class="help" hidden>
+    <h3>How it works</h3>
+    <ul>
+      <li>Type on the left. The word is the seed of everything.</li>
+      <li>Add modifiers on the right. They run top to bottom, so order matters: rings before a zoom shrink with the copies; rings after a zoom wrap the whole stack.</li>
+      <li>Drag the word to move it. Round handles move a zoom centre or a mirror centre. The arrow tip sets where each Droste copy steps.</li>
+      <li>Scroll to pan, pinch or Ctrl+scroll to zoom, Fit to see the page.</li>
+      <li>Randomize rolls a new piece from the seed. The same seed and the same text give the same piece.</li>
+      <li>The link in the address bar always rebuilds the current piece. Copy link to share it.</li>
+      <li>Export: PNG for printing, SVG for Cricut and laser cutters, GIF for Cricut upload. The background is always see-through.</li>
+    </ul>
+  </div>
+</main>
+
+<aside class="dock right" aria-label="Modifier stack">
+  <div class="stackhead">
+    <h2>Modifier stack</h2>
+    <div class="addwrap">
+      <button id="addBtn" class="small primary" aria-haspopup="menu" aria-expanded="false">+ Add</button>
+      <div id="addMenu" class="menu" role="menu" hidden>
+        <button role="menuitem" data-add="offset">Offset rings <small>coloring-book channels</small></button>
+        <button role="menuitem" data-add="droste">Droste zoom <small>copies that shrink forever</small></button>
+        <button role="menuitem" data-add="kaleido">Kaleidoscope <small>mirror a wedge around a centre</small></button>
+      </div>
+    </div>
+  </div>
+  <p class="hint">Runs top to bottom. Click a card to show its handles on the page.</p>
+  <ol id="stack" class="stack"></ol>
+</aside>
+
+<footer class="bottom">
+  <label class="seed"><span>Seed</span><input id="seed" type="number" min="0" max="2147483647" step="1" aria-label="Seed"></label>
+  <button id="dice" class="ghost" title="Roll a new piece (keeps your text)">&#9861; Randomize</button>
+  <span id="status" class="status" aria-live="polite"></span>
+  <button id="exportBtn" class="primary">Export &#9662;</button>
+</footer>
+
+<dialog id="exportDlg" aria-labelledby="exportTitle">
+  <form method="dialog" class="exp">
+    <h2 id="exportTitle">Export</h2>
+    <div class="seg" data-fmt>
+      <button type="button" data-fmt="png">PNG</button><button type="button" data-fmt="svg">SVG</button><button type="button" data-fmt="gif">GIF</button>
+    </div>
+    <p class="fmtnote" id="fmtNote"></p>
+    <label class="row" id="dpiRow"><span>Resolution</span>
+      <select id="dpi"><option value="150">150 DPI</option><option value="300" selected>300 DPI</option><option value="600">600 DPI</option></select>
+    </label>
+    <label class="check" id="crispRow"><input id="crisp" type="checkbox"> Crisp edges (no soft pixels)</label>
+    <label class="check" id="weldRow"><input id="expWeld" type="checkbox" checked> Weld into one cut piece (no seams where copies overlap)</label>
+    <label class="check" id="speckRow"><input id="speck" type="checkbox" checked> Remove specks and pinholes under <input id="speckMM" type="number" min="0.2" max="6" step="0.1" value="1.5" aria-label="Speck size in mm"> mm</label>
+    <ul id="preflight" class="preflight"></ul>
+    <p id="expResult" class="result" aria-live="polite"></p>
+    <div class="actions">
+      <button value="cancel" class="ghost">Close</button>
+      <button id="doExport" type="button" class="primary">Download</button>
+    </div>
+  </form>
+</dialog>
+
+<div id="drop" class="drop" hidden><div>Drop a font file (.ttf, .otf, .woff, .woff2)</div></div>
+
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
