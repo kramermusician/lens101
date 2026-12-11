@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 250"><rect width="400" height="250" fill="#2a2f35"/>
+<path d="M95 175 Q200 -20 305 175" fill="none" stroke="#f6eedd" stroke-width="3" stroke-dasharray="3 10" stroke-linecap="round" opacity=".55"/>
+<g font-family="Helvetica Neue,Arial,sans-serif" font-weight="900" font-size="46" text-anchor="middle">
+<g transform="translate(200,78) rotate(-12)"><text x="3" y="4" fill="#8a4532">toss</text><text fill="#e0795a">toss</text></g>
+<g transform="translate(118,150) rotate(14)"><text x="3" y="4" fill="#3f7da3">hello</text><text fill="#d9f0fb">hello</text></g>
+<g transform="translate(292,136) rotate(-22)"><text x="3" y="4" fill="#8a6c1f">jazz</text><text fill="#e2b13c">jazz</text></g>
+</g>
+<g fill="#e8c4a0"><ellipse cx="80" cy="222" rx="34" ry="42"/><ellipse cx="320" cy="222" rx="34" ry="42"/></g>
+<g fill="none" stroke="#fff" stroke-width="4"><circle cx="92" cy="182" r="10"/><circle cx="308" cy="182" r="10"/></g></svg>
