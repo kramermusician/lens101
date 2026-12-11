@@ -1259,7 +1259,8 @@ function draw(t) {
   // land in a recording or a snapshot; while recording it isn't shown at all (Kramer, 2026-12-10: he records in
   // strings-only mode with his hands off screen on purpose).
   const empty = stringsOnly ? hands.size === 0 : coverage < 0.01;
-  setPrompt(empty && !recorder ? (handMode || stringsOnly ? "show your hands" : "step into the frame") : "");
+  // "show your hands" is never shown (Kramer, 2026-12-11): no hint at all in hand mode or strings only
+  setPrompt(empty && !recorder && !handMode && !stringsOnly ? "step into the frame" : "");
 
   if (showStrings || stringsOnly) drawStrings(t, vw, vh, sc, ox, oy, src);
   if (banner) drawBannerText(t, cw, ch);          // the line itself sits on top of the strings so they never cross it
