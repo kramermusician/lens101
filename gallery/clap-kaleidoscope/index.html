@@ -1,0 +1,281 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Clap Kaleidoscope</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #111; color: #f4efe6; font: 16px/1.4 -apple-system, "Helvetica Neue", sans-serif; overflow: hidden; }
+  canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; }
+  #start { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; background: #1b1a17; text-align: center; padding: 24px; }
+  #start h1 { margin: 0; font-size: 34px; font-weight: 600; }
+  #start p { margin: 0; max-width: 520px; color: #cfc6b6; }
+  button { font: inherit; border: 0; border-radius: 999px; padding: 12px 26px; background: #e8a15b; color: #1b1a17; cursor: pointer; }
+  button.ghost { background: rgba(255,255,255,.12); color: #f4efe6; padding: 8px 16px; font-size: 14px; }
+  button.rec { background: #c0473b; color: #fff; }
+  #bar { position: fixed; left: 12px; right: 12px; bottom: 12px; display: none; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 14px; border-radius: 16px; background: rgba(20,19,17,.72); backdrop-filter: blur(8px); transition: opacity .4s; }
+  #bar.hidden { opacity: 0; pointer-events: none; }
+  #meter { width: 120px; height: 8px; background: rgba(255,255,255,.15); border-radius: 4px; position: relative; overflow: hidden; }
+  #meterFill { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: #8fb996; }
+  #meterLine { position: absolute; top: -2px; bottom: -2px; width: 2px; background: #e8a15b; }
+  #status { font-size: 14px; color: #cfc6b6; min-width: 150px; }
+  label { font-size: 13px; color: #cfc6b6; display: flex; align-items: center; gap: 6px; }
+  #flash { position: fixed; top: 18px; left: 50%; transform: translateX(-50%); padding: 8px 18px; border-radius: 999px; background: rgba(20,19,17,.7); font-size: 18px; opacity: 0; transition: opacity .25s; pointer-events: none; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="flash"></div>
+
+<div id="start">
+  <h1>Clap Kaleidoscope</h1>
+  <p>Clap once and the camera turns into a kaleidoscope. Each clap after that shifts it a little. Clap twice fast to go back to the plain camera.</p>
+  <p style="font-size:14px">Keys: Space = clap, R = reset, F = full screen, H = hide the bar.</p>
+  <button id="go">Start camera and mic</button>
+  <p id="err" style="color:#e88"></p>
+</div>
+
+<div id="bar">
+  <span id="status">Plain camera</span>
+  <div id="meter"><div id="meterFill"></div><div id="meterLine"></div></div>
+  <label>Clap level <input id="sens" type="range" min="0.05" max="0.8" step="0.01" value="0.25"></label>
+  <label>Double-clap gap <input id="gap" type="range" min="200" max="700" step="10" value="420"><span id="gapv">420 ms</span></label>
+  <label><input id="mirror" type="checkbox" checked> Mirror</label>
+  <label><input id="spin" type="checkbox" checked> Slow spin</label>
+  <button class="ghost" id="cam">Switch camera</button>
+  <button class="ghost" id="recBtn">Record</button>
+  <button class="ghost" id="fs">Full screen</button>
+</div>
+
+<script>
+(() => {
+const $ = id => document.getElementById(id);
+const canvas = $('c');
+const gl = canvas.getContext('webgl', { preserveDrawingBuffer: false, antialias: false });
+const video = document.createElement('video');
+video.playsInline = true; video.muted = true;
+
+// ---------- WebGL kaleidoscope ----------
+const vs = `attribute vec2 p; varying vec2 uv; void main(){ uv = p*0.5+0.5; gl_Position = vec4(p,0.,1.); }`;
+const fs = `
+precision highp float;
+varying vec2 uv;
+uniform sampler2D tex;
+uniform vec2 res;       // canvas px
+uniform vec2 vres;      // video px
+uniform float mixK;     // 0 plain camera, 1 full kaleidoscope
+uniform float segs;     // number of mirror wedges
+uniform float rot;      // rotation of the pattern
+uniform float zoom;     // how much of the frame each wedge samples
+uniform vec2 ctr;       // where in the camera frame the wedge samples from
+uniform float twist;    // radial swirl
+uniform float hue;      // hue rotation, radians
+uniform float mirror;
+const float PI = 3.14159265;
+
+vec2 cover(vec2 q){ // map screen uv to video uv with "cover" cropping
+  float ca = res.x/res.y, va = vres.x/vres.y;
+  vec2 s = ca > va ? vec2(1., va/ca) : vec2(ca/va, 1.);
+  q = (q-0.5)*s + 0.5;
+  if (mirror > 0.5) q.x = 1.-q.x;
+  return vec2(q.x, 1.-q.y);
+}
+vec3 hueRot(vec3 c, float a){
+  const vec3 k = vec3(0.57735);
+  float ca = cos(a);
+  return c*ca + cross(k,c)*sin(a) + k*dot(k,c)*(1.-ca);
+}
+void main(){
+  vec2 plainUV = cover(uv);
+  vec2 p = (uv-0.5)*vec2(res.x/res.y,1.);
+  float r = length(p);
+  float a = atan(p.y,p.x) + rot + twist*r;
+  float w = 2.*PI/segs;
+  a = mod(a, w);
+  a = abs(a - w*0.5);            // mirror inside each wedge
+  vec2 k = vec2(cos(a), sin(a))*r*zoom;
+  vec2 kUV = cover(ctr + k);
+  kUV = abs(mod(kUV+1., 2.)-1.); // reflect at the frame edges instead of smearing
+  vec3 plain = texture2D(tex, plainUV).rgb;
+  vec3 kal = hueRot(texture2D(tex, kUV).rgb, hue);
+  float vig = smoothstep(1.2, 0.3, r);
+  kal *= mix(1., vig, 0.35);
+  gl_FragColor = vec4(mix(plain, kal, mixK), 1.);
+}`;
+function sh(type, src){ const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw gl.getShaderInfoLog(s); return s; }
+const prog = gl.createProgram();
+gl.attachShader(prog, sh(gl.VERTEX_SHADER, vs)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, fs));
+gl.linkProgram(prog); gl.useProgram(prog);
+const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1,1,-1,-1,1,1,1]), gl.STATIC_DRAW);
+const loc = gl.getAttribLocation(prog,'p'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc,2,gl.FLOAT,false,0,0);
+const U = {}; ['tex','res','vres','mixK','segs','rot','zoom','ctr','twist','hue','mirror'].forEach(n => U[n] = gl.getUniformLocation(prog,n));
+const tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+
+// ---------- Kaleidoscope state ----------
+// "target" is where the look is going; "cur" eases toward it so every change glides.
+const BASE = { mixK: 0, segs: 6, rot: 0, zoom: 0.9, cx: 0.5, cy: 0.5, twist: 0, hue: 0 };
+let target = { ...BASE }, cur = { ...BASE }, spinAngle = 0, step = 0;
+const rnd = (a,b) => a + Math.random()*(b-a);
+const clamp = (v,a,b) => Math.max(a, Math.min(b, v));
+
+function firstKaleido(){
+  step = 1;
+  target = { mixK: 1, segs: 6, rot: rnd(0, 6.28), zoom: 0.8, cx: 0.5, cy: 0.45, twist: 0, hue: 0 };
+}
+function nudge(){ // "changes a little bit"
+  step++;
+  const t = { ...target };
+  const segChoices = [-2,-1,1,2];
+  t.segs = clamp(t.segs + segChoices[Math.floor(Math.random()*4)], 3, 16);
+  t.rot += rnd(0.4, 1.1) * (Math.random() < .5 ? -1 : 1);
+  t.zoom = clamp(t.zoom * rnd(0.82, 1.22), 0.45, 1.6);
+  t.cx = clamp(t.cx + rnd(-0.08, 0.08), 0.25, 0.75);
+  t.cy = clamp(t.cy + rnd(-0.08, 0.08), 0.25, 0.75);
+  t.twist = clamp(t.twist + rnd(-0.6, 0.6), -2.2, 2.2);
+  t.hue = step % 3 === 0 ? t.hue + rnd(0.3, 0.9) : t.hue;
+  target = t;
+}
+function reset(){ step = 0; target = { ...BASE, rot: cur.rot, segs: cur.segs }; }
+
+function onClap(){
+  if (step === 0){ firstKaleido(); show('Kaleidoscope'); }
+  else { nudge(); show('Shift ' + (step-1)); }
+  updateStatus();
+}
+function onDouble(){ reset(); show('Reset'); updateStatus(); }
+function updateStatus(){ $('status').textContent = step === 0 ? 'Plain camera' : `Kaleidoscope, ${Math.round(target.segs)} wedges`; }
+let flashT;
+function show(msg){ const f = $('flash'); f.textContent = msg; f.style.opacity = 1; clearTimeout(flashT); flashT = setTimeout(() => f.style.opacity = 0, 900); }
+
+// ---------- Clap detection ----------
+// A clap is a sharp, bright burst: we high-pass the mic at 1.8 kHz (ball catches are low thumps),
+// then fire when the level jumps well above its recent floor. One clap waits for the
+// double-clap window; a second clap inside it means reset.
+let analyser, data, floor = 0.01, lastClap = 0, pending = null, level = 0;
+const REFRACTORY = 110;
+function clapGap(){ return +$('gap').value; }
+function handleClap(now){
+  if (pending){ clearTimeout(pending); pending = null; onDouble(); return; }
+  pending = setTimeout(() => { pending = null; onClap(); }, clapGap());
+}
+function listen(){
+  if (!analyser) return;
+  analyser.getFloatTimeDomainData(data);
+  let peak = 0;
+  for (let i = 0; i < data.length; i++){ const v = Math.abs(data[i]); if (v > peak) peak = v; }
+  level = peak;
+  const now = performance.now();
+  const thr = +$('sens').value;
+  if (peak > thr && peak > floor * 4 && now - lastClap > REFRACTORY){ lastClap = now; handleClap(now); }
+  floor = floor * 0.97 + Math.min(peak, thr) * 0.03;
+  $('meterFill').style.width = Math.min(100, peak / 0.8 * 100) + '%';
+  $('meterLine').style.left = (thr / 0.8 * 100) + '%';
+}
+
+// ---------- Camera + mic ----------
+let stream, facing = 'user', audioCtx, micSource;
+async function startMedia(){
+  if (stream) stream.getTracks().forEach(t => t.stop());
+  stream = await navigator.mediaDevices.getUserMedia({
+    video: { facingMode: facing, width: { ideal: 1920 }, height: { ideal: 1080 } },
+    audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false }
+  });
+  video.srcObject = stream; await video.play();
+  $('mirror').checked = facing === 'user';
+  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  await audioCtx.resume();
+  if (micSource) micSource.disconnect();
+  micSource = audioCtx.createMediaStreamSource(stream);
+  const hp = audioCtx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 1800; hp.Q.value = 0.7;
+  analyser = audioCtx.createAnalyser(); analyser.fftSize = 512;
+  data = new Float32Array(analyser.fftSize);
+  micSource.connect(hp); hp.connect(analyser);
+}
+
+// ---------- Render loop ----------
+let last = performance.now();
+function frame(now){
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  listen();
+  const e = 1 - Math.exp(-dt * 4);           // glide speed
+  for (const k in cur) cur[k] += (target[k] - cur[k]) * e;
+  if ($('spin').checked && step > 0) spinAngle += dt * 0.12;
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const W = Math.floor(innerWidth * dpr), H = Math.floor(innerHeight * dpr);
+  if (canvas.width !== W || canvas.height !== H){ canvas.width = W; canvas.height = H; }
+  gl.viewport(0, 0, W, H);
+  if (video.readyState >= 2){
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, video);
+    gl.uniform1i(U.tex, 0);
+    gl.uniform2f(U.res, W, H);
+    gl.uniform2f(U.vres, video.videoWidth, video.videoHeight);
+    gl.uniform1f(U.mixK, cur.mixK);
+    gl.uniform1f(U.segs, Math.max(2, Math.round(cur.segs * 2) / 2)); // half steps keep wedges seamless-ish while gliding
+    gl.uniform1f(U.rot, cur.rot + spinAngle);
+    gl.uniform1f(U.zoom, cur.zoom);
+    gl.uniform2f(U.ctr, cur.cx, cur.cy);
+    gl.uniform1f(U.twist, cur.twist);
+    gl.uniform1f(U.hue, cur.hue);
+    gl.uniform1f(U.mirror, $('mirror').checked ? 1 : 0);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  }
+  requestAnimationFrame(frame);
+}
+
+// ---------- Recording ----------
+let rec, chunks = [];
+function toggleRec(){
+  const b = $('recBtn');
+  if (rec && rec.state === 'recording'){ rec.stop(); return; }
+  const out = canvas.captureStream(30);
+  stream.getAudioTracks().forEach(t => out.addTrack(t));
+  const type = ['video/mp4', 'video/webm;codecs=vp9', 'video/webm'].find(t => MediaRecorder.isTypeSupported(t));
+  rec = new MediaRecorder(out, { mimeType: type, videoBitsPerSecond: 12e6 });
+  chunks = [];
+  rec.ondataavailable = e => e.data.size && chunks.push(e.data);
+  rec.onstop = () => {
+    const blob = new Blob(chunks, { type });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'clap-kaleidoscope-' + new Date().toISOString().slice(0,19).replace(/[:T]/g,'-') + (type.includes('mp4') ? '.mp4' : '.webm');
+    a.click();
+    b.textContent = 'Record'; b.classList.remove('rec');
+  };
+  rec.start(500); b.textContent = 'Stop'; b.classList.add('rec');
+}
+
+// ---------- UI ----------
+let hideT;
+function poke(){ $('bar').classList.remove('hidden'); clearTimeout(hideT); hideT = setTimeout(() => $('bar').classList.add('hidden'), 4000); }
+$('go').onclick = async () => {
+  try {
+    await startMedia();
+    $('start').style.display = 'none'; $('bar').style.display = 'flex'; poke();
+    requestAnimationFrame(frame);
+  } catch (err) { $('err').textContent = 'Could not open the camera or mic: ' + (err.message || err); }
+};
+// ?test=N : start on load and fire N simulated claps (headless check)
+const testN = +new URLSearchParams(location.search).get('test');
+if (testN){ $('go').click(); for (let i=0;i<testN;i++) setTimeout(() => handleClap(performance.now()), 1200 + i*900); }
+$('gap').oninput = () => $('gapv').textContent = $('gap').value + ' ms';
+$('cam').onclick = async () => { facing = facing === 'user' ? 'environment' : 'user'; try { await startMedia(); } catch (e) { show('No other camera'); facing = 'user'; } };
+$('fs').onclick = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.();
+$('recBtn').onclick = toggleRec;
+addEventListener('mousemove', poke); addEventListener('touchstart', poke);
+addEventListener('keydown', e => {
+  if ($('start').style.display !== 'none') return;
+  if (e.code === 'Space'){ e.preventDefault(); handleClap(performance.now()); }
+  else if (e.key === 'r' || e.key === 'R') onDouble();
+  else if (e.key === 'f' || e.key === 'F') $('fs').click();
+  else if (e.key === 'h' || e.key === 'H') $('bar').classList.toggle('hidden');
+});
+})();
+</script>
+</body>
+</html>
