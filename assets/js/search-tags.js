@@ -182,5 +182,12 @@ window.LENS_TAGS = {
     "interactive", "installation", "interactive art", "new media", "speech to text", "transcription", "microphone",
     "mic", "languages", "multilingual", "poetry", "spoken word", "rap", "lyrics", "letters", "explode", "video",
     "record", "art installation", "touchdesigner", "ai", "computer vision"
+  ],
+  "gallery/countdown-combo.html": [
+    "countdown combo", "timer", "countdown", "clock", "stopwatch", "time", "class timer", "classroom timer", "minutes",
+    "seconds", "alarm", "band", "drums", "bass", "keys", "piano", "sax", "saxophone", "funk", "bossa", "bossa nova",
+    "swing", "jazz", "lofi", "lo-fi", "music", "beat", "groove", "web audio", "synth", "teacher", "teaching", "group work",
+    "pair work", "activity", "study", "focus", "writing time", "break", "projector", "cartoon", "characters", "confetti",
+    "计时器", "타이머", "temporizador", "minuteur"
   ]
 };
