@@ -105,6 +105,8 @@ kbd{font:inherit;font-size:14px;border:1.5px solid var(--line);border-bottom-wid
 .mk i{position:absolute;top:26px;left:50%;transform:translateX(-50%);font-style:normal;font-size:clamp(12px,1.9vh,17px);color:var(--mute);white-space:nowrap}
 #track{margin-bottom:3.2vh}
 #confetti{position:fixed;inset:0;width:100%;height:100%;pointer-events:none}
+/* inside a deck: no hero, so Start is on screen without scrolling */
+.emb .hero{display:none}.emb #setup{padding-top:10px}.emb .card{margin-top:0}.emb .q{margin-top:12px}.emb .keys{display:none}
 @media (max-width:640px){.top{flex-direction:column-reverse;align-items:stretch;gap:10px}.tools{justify-content:flex-start}.tools button{padding:0 9px;font-size:14px}.band{gap:1vw}.hero .band{height:82px}.mk i{font-size:11px}}
 @media (prefers-reduced-motion:reduce){.ch svg{transition:opacity .3s}.eyes{animation:none}.note{display:none}}
 </style>
@@ -380,6 +382,10 @@ try{Object.assign(S,JSON.parse(localStorage.getItem(KEY)||'{}'))}catch(e){}
 const Q=new URLSearchParams(location.search);
 function parseT(v){if(!v) return 0; const m=String(v).match(/^(\d+):(\d{1,2})$/); return m?+m[1]*60+ +m[2]:+v||0}
 let fromLink=false;
+// embed=1: the page sits inside a deck (slideshow-kit/deck-timer.js). It reports the time to the deck and hands Shift+T back.
+const EMB=Q.get('embed')!=null&&parent!==window;
+if(EMB) document.documentElement.classList.add('emb');
+function tell(){if(!EMB) return; const s=ses, c=$('#clock'); parent.postMessage({cc:1,state:!s||$('#stage').hidden?'idle':s.done?'done':s.paused?'paused':'run',text:c.dataset.v||'',hot:c.classList.contains('hot')},location.origin)}
 if(Q.get('t')){const t=parseT(Q.get('t')); if(t){S.secs=t; fromLink=true}}
 if(Q.get('task')!=null&&fromLink) S.task=Q.get('task');
 if(STYLES[Q.get('band')]) S.style=Q.get('band');
@@ -439,7 +445,7 @@ function startSession(total,keep){
  ses.tgt=wantBand(ses,total); newBus(ses,ses.tgt);
  big.all(!!keep,true); if(keep) WHO.forEach(w=>ses.sched[w]=true);
  labels(); pump();
- $('#done').hidden=true; $('#ready').hidden=true; $('#state').hidden=true; $('#clock').classList.remove('word','hot'); $('#bPause').firstChild.textContent='Pause';
+ $('#done').hidden=true; $('#ready').hidden=true; $('#state').hidden=true; $('#clock').classList.remove('word','hot'); $('#bPause').firstChild.textContent='Pause'; $('#clock').dataset.v=''; tick();
  if(navigator.wakeLock) navigator.wakeLock.request('screen').then(w=>wake=w).catch(()=>{});
 }
 function pump(){
@@ -467,7 +473,7 @@ function labels(){const s=ses; WHO.forEach((w,i)=>big.ch[w].label.textContent=i?
 function pause(){
  const s=ses; if(!s||s.done||fake!=null) return;
  s.paused=!s.paused; s.paused?ctx.suspend():ctx.resume();
- $('#state').hidden=!s.paused; $('#bPause').firstChild.textContent=s.paused?'Resume':'Pause';
+ $('#state').hidden=!s.paused; $('#bPause').firstChild.textContent=s.paused?'Resume':'Pause'; tell();
 }
 function preview(){
  audio(); ctx.resume(); if(ses) return; stopPreview();
@@ -481,7 +487,7 @@ function stopPreview(){if(pv){killBus(pv.g); pv=null}}
 /* ================= the screen ================= */
 function showClock(text,word){
  const c=$('#clock'); if(c.dataset.v===text) return; c.dataset.v=text; c.classList.toggle('word',!!word);
- c.innerHTML=[...text].map(ch=>`<span${ch==':'?' class="c"':''}>${ch}</span>`).join('');
+ c.innerHTML=[...text].map(ch=>`<span${ch==':'?' class="c"':''}>${ch}</span>`).join(''); tell();
 }
 function openStage(run){
  stopPreview();
@@ -496,7 +502,8 @@ function closeStage(){
  if(wake){wake.release().catch(()=>{}); wake=null}
  if(document.fullscreenElement) document.exitFullscreen();
  confettiStop(); $('#stage').hidden=true; $('#setup').hidden=false; document.title='Countdown Combo';
- if(fromLink){history.replaceState(null,'',location.pathname); fromLink=false}
+ if(fromLink){history.replaceState(null,'',location.pathname+(EMB?'?embed=1':'')); fromLink=false}
+ tell();
 }
 function finish(){
  const s=ses; s.done=true;
@@ -515,7 +522,7 @@ function tick(){
  if(s.done) return;
  const txt=fmt(R); showClock(txt);
  if(txt!==lastTitle){lastTitle=txt; document.title=txt+' · Countdown Combo'}
- const hot=R<=10.001&&s.total>=20; $('#clock').classList.toggle('hot',hot);
+ const hot=R<=10.001&&s.total>=20; if(hot!==$('#clock').classList.contains('hot')){$('#clock').classList.toggle('hot',hot); tell()}
  $('#fill').style.width=Math.min(100,(1-R/s.total)*100)+'%';
  if(hot&&!REDUCED){const f=Math.ceil(R)-R; $('#clock').style.transform=`scale(${1+.07*Math.pow(1-f,3)})`} else $('#clock').style.transform='';
 }
@@ -577,6 +584,7 @@ $('#bFull').onclick=full;
 function full(){document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen&&document.documentElement.requestFullscreen().catch(()=>{})}
 addEventListener('keydown',e=>{
  if(e.metaKey||e.ctrlKey||e.altKey) return;
+ if(EMB&&e.key=='T'&&e.target.id!='task'){parent.postMessage({cc:1,key:'T'},location.origin); return}
  const typing=e.target.id=='task', onStage=!$('#stage').hidden, k=e.key;
  if(!onStage){
   if(typing){if(k=='Enter'){e.preventDefault(); openStage(true)} return}
@@ -597,7 +605,7 @@ addEventListener('keydown',e=>{
  else if(k=='Escape') closeStage();
 });
 // keep time and sound going when the tab is in the background, where animation frames stop
-setInterval(()=>{if(document.hidden) tick()},250);
+setInterval(tick,250);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&ses&&!ses.done&&navigator.wakeLock) navigator.wakeLock.request('screen').then(w=>wake=w).catch(()=>{})});
 
 paint();
