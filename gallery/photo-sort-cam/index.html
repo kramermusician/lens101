@@ -1,0 +1,381 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Photo Sort Cam</title>
+<style>
+  :root{--cream:#f6efe3;--ink:#2b2a28;--soft:#6b655c;--ocean:#2f6f7e;--sage:#8aa38b;--clay:#d9774b;--card:#fffaf2}
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--cream);color:var(--ink);font-family:"Avenir Next","Helvetica Neue",system-ui,sans-serif;-webkit-tap-highlight-color:transparent}
+  header{padding:18px 20px 6px;display:flex;align-items:baseline;gap:12px}
+  header h1{margin:0;font-size:26px;font-weight:600;letter-spacing:.2px}
+  header span{color:var(--soft);font-size:15px}
+  section{padding:10px 20px 40px;max-width:980px;margin:0 auto}
+  [hidden]{display:none!important}
+  .lead{font-size:19px;color:var(--soft);margin:4px 0 16px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:14px}
+  .card{background:var(--card);border:2px solid transparent;border-radius:16px;padding:10px;cursor:pointer;text-align:center;box-shadow:0 2px 10px rgba(60,40,20,.08);transition:transform .15s,border-color .15s}
+  .card:hover{transform:translateY(-2px)}
+  .card.on{border-color:var(--ocean)}
+  .card img,.card canvas{width:100%;aspect-ratio:1;object-fit:cover;border-radius:10px;display:block}
+  .card div{margin-top:8px;font-size:17px}
+  .card input{width:4.2em;font-size:22px;text-align:center;margin-top:6px;border:2px solid #d8cfc0;border-radius:10px;padding:4px;background:#fff}
+  button,.btn{font:inherit;font-size:18px;border:0;border-radius:999px;padding:12px 22px;background:var(--ocean);color:#fff;cursor:pointer;display:inline-flex;align-items:center;gap:8px}
+  button.ghost,.btn.ghost{background:transparent;color:var(--ocean);border:2px solid var(--ocean)}
+  button.warm{background:var(--clay)}
+  button:disabled{opacity:.45;cursor:default}
+  .row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:14px 0}
+  .viewfinder{position:relative;margin:0 auto;background:#000;border-radius:14px;overflow:hidden;max-height:62vh}
+  .viewfinder video{width:100%;height:100%;object-fit:cover;display:block}
+  .viewfinder .count{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:120px;color:#fff;text-shadow:0 4px 20px rgba(0,0,0,.5)}
+  .note{color:var(--soft);font-size:15px}
+  .stagewrap{display:flex;justify-content:center}
+  #stageCanvas{display:block;border-radius:10px;background:#1c1b1a;touch-action:manipulation}
+  .chips{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-top:12px}
+  .chip{width:58px;height:58px;border-radius:10px;overflow:hidden;border:3px solid transparent;cursor:pointer;padding:0;background:#fff}
+  .chip.on{border-color:var(--clay)}
+  .chip img,.chip canvas{width:100%;height:100%;object-fit:cover;display:block}
+  .controls{display:flex;flex-wrap:wrap;gap:16px;justify-content:center;align-items:center;margin-top:14px;font-size:16px;color:var(--soft)}
+  .controls label{display:flex;align-items:center;gap:8px}
+  .controls select,.controls input[type=range]{font:inherit;font-size:16px}
+  .center{text-align:center}
+</style>
+</head>
+<body>
+<header><h1>Photo Sort Cam</h1><span>you, rearranged</span></header>
+
+<!-- 1. Pick a target picture -->
+<section id="pick">
+  <p class="lead">Pick a picture. Then take a selfie, and we'll cut you into squares and sort them until you become it.</p>
+  <div class="grid" id="cards"></div>
+  <div class="row"><button id="toShoot" disabled>Next: take a selfie</button></div>
+</section>
+
+<!-- 2. Take the selfie -->
+<section id="shoot" hidden>
+  <p class="lead">Fill the frame. Every square of this photo gets reused, nothing else.</p>
+  <div class="viewfinder" id="vf"><video id="video" playsinline muted autoplay></video><div class="count" id="count"></div></div>
+  <div class="row" style="justify-content:center">
+    <button id="snap" class="warm">Snap</button>
+    <button id="timer" class="ghost">3 second timer</button>
+    <button id="flip" class="ghost">Flip camera</button>
+    <label class="btn ghost">Use a photo<input type="file" id="file" accept="image/*" hidden></label>
+    <button id="backPick" class="ghost">Back</button>
+  </div>
+  <p class="note center" id="camNote"></p>
+</section>
+
+<!-- 3. The sort -->
+<section id="stage" hidden>
+  <div class="stagewrap"><canvas id="stageCanvas"></canvas></div>
+  <div class="row" style="justify-content:center">
+    <button id="sortBtn" class="warm">Sort me</button>
+    <button id="saveBtn" class="ghost">Save</button>
+    <button id="againBtn" class="ghost">New selfie</button>
+  </div>
+  <div class="chips" id="chips"></div>
+  <div class="controls">
+    <label>Squares <select id="density"><option value="32">big (32 across)</option><option value="48" selected>medium (48)</option><option value="72">tiny (72)</option></select></label>
+    <label>Color help <input type="range" id="tint" min="0" max="60" value="0"></label>
+    <label><input type="checkbox" id="grout" checked> gaps</label>
+  </div>
+  <p class="note center" id="stageNote"></p>
+</section>
+
+<script>
+const TARGETS = [
+  {id:'great-wave', label:'Great Wave', src:'targets/great-wave.jpg'},
+  {id:'cat',        label:'Cat',        src:'targets/cat.jpg'},
+  {id:'drumset',    label:'Drum set',   src:'targets/drumset.jpg'},
+  {id:'trumpet',    label:'Trumpet',    src:'targets/trumpet.jpg'},
+  {id:'piano',      label:'Piano',      src:'targets/piano.jpg'},
+  {id:'letter',     label:'Any letter', letter:'K'},
+];
+const $ = id => document.getElementById(id);
+const TS = 16;            // source pixels per tile in the selfie tile sheet
+const S = {target:null, targetCanvas:null, selfie:null, cols:48, rows:48, facing:'user', stream:null};
+
+/* ---------- target images ---------- */
+function loadImage(src){ return new Promise((ok,bad)=>{ const i=new Image(); i.onload=()=>ok(i); i.onerror=bad; i.src=src; }); }
+function letterCanvas(ch){
+  const c=document.createElement('canvas'); c.width=c.height=640; const x=c.getContext('2d');
+  // flat two-tone on purpose: the sort ranks squares by brightness, so any gradient gets exaggerated into a halo
+  x.fillStyle='#14283a'; x.fillRect(0,0,640,640);
+  const font=s=>`800 ${s}px "Avenir Next","Helvetica Neue","Apple SD Gothic Neo","PingFang SC","Hiragino Sans",sans-serif`;
+  let size=560; x.font=font(size); let m=x.measureText(ch);
+  const h=()=> (m.actualBoundingBoxAscent+m.actualBoundingBoxDescent)||size*.75;
+  // letter fills about 60% of the frame, so only the brightest squares land in it
+  const fit=Math.min(380/Math.max(1,m.width), 380/h()); size*=fit; x.font=font(size); m=x.measureText(ch);
+  x.fillStyle='#ffd27a'; x.textAlign='center'; x.textBaseline='alphabetic';
+  const y=320+(m.actualBoundingBoxAscent-m.actualBoundingBoxDescent)/2;
+  x.fillText(ch,320,y);
+  return c;
+}
+async function targetSource(t){
+  if(t.id==='letter') return letterCanvas(t.letter||'K');
+  if(!t.img) t.img=await loadImage(t.src);
+  return t.img;
+}
+const aspectOf = src => (src.naturalWidth||src.width)/(src.naturalHeight||src.height);
+
+/* ---------- pick screen ---------- */
+function buildCards(){
+  const box=$('cards');
+  TARGETS.forEach(t=>{
+    const d=document.createElement('div'); d.className='card'; d.dataset.id=t.id;
+    if(t.id==='letter'){
+      const cv=letterCanvas(t.letter); d.appendChild(cv);
+      const lab=document.createElement('div'); lab.textContent=t.label; d.appendChild(lab);
+      const inp=document.createElement('input'); inp.value=t.letter; inp.maxLength=4; inp.setAttribute('aria-label','letter');
+      inp.addEventListener('input',()=>{ const ch=Array.from(inp.value.trim()).slice(-1)[0]; if(!ch) return; inp.value=ch; t.letter=ch; const n=letterCanvas(ch); cv.getContext('2d').drawImage(n,0,0); cv.width=cv.width; cv.getContext('2d').drawImage(n,0,0); choose(t); });
+      inp.addEventListener('click',e=>e.stopPropagation());
+      d.appendChild(inp);
+    } else {
+      d.innerHTML=`<img src="${t.src}" alt=""><div>${t.label}</div>`;
+    }
+    d.addEventListener('click',()=>choose(t));
+    box.appendChild(d);
+  });
+}
+function choose(t){
+  S.target=t;
+  document.querySelectorAll('.card').forEach(c=>c.classList.toggle('on',c.dataset.id===t.id));
+  $('toShoot').disabled=false;
+}
+function show(id){ ['pick','shoot','stage'].forEach(s=>$(s).hidden=(s!==id)); window.scrollTo(0,0); }
+
+/* ---------- camera ---------- */
+async function openShoot(){
+  show('shoot');
+  const src=await targetSource(S.target); S.aspect=aspectOf(src);
+  sizeViewfinder();
+  await startCam();
+}
+function sizeViewfinder(){
+  const vf=$('vf'); const maxW=Math.min(window.innerWidth-40,720), maxH=window.innerHeight*0.62;
+  let w=maxW, h=w/S.aspect; if(h>maxH){ h=maxH; w=h*S.aspect; }
+  vf.style.width=w+'px'; vf.style.height=h+'px';
+}
+async function startCam(){
+  stopCam();
+  $('video').style.transform = S.facing==='user' ? 'scaleX(-1)' : '';
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia||!window.isSecureContext){
+    camFallback('The live camera needs a secure page. Tap "Use a photo" instead (on a phone it can open the camera).'); return;
+  }
+  try{
+    S.stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:S.facing,width:{ideal:1920},height:{ideal:1920}},audio:false});
+    $('video').srcObject=S.stream; await $('video').play();
+    $('snap').disabled=$('timer').disabled=false; $('camNote').textContent='';
+  }catch(e){ camFallback('No camera available ('+e.name+'). Tap "Use a photo" instead.'); }
+}
+function camFallback(msg){ $('snap').disabled=$('timer').disabled=true; $('camNote').textContent=msg; }
+function stopCam(){ if(S.stream){ S.stream.getTracks().forEach(t=>t.stop()); S.stream=null; } }
+function grabVideo(){
+  const v=$('video'); const c=document.createElement('canvas'); c.width=v.videoWidth; c.height=v.videoHeight;
+  const x=c.getContext('2d'); if(S.facing==='user'){ x.translate(c.width,0); x.scale(-1,1); } x.drawImage(v,0,0);
+  return c;
+}
+async function snap(delay){
+  if(delay){ for(let n=3;n>0;n--){ $('count').textContent=n; await new Promise(r=>setTimeout(r,1000)); } $('count').textContent=''; }
+  const c=grabVideo(); stopCam(); gotSelfie(c);
+}
+async function fromFile(f){
+  if(!f) return;
+  const url=URL.createObjectURL(f); const img=await loadImage(url);
+  const c=document.createElement('canvas'); const k=Math.min(1,1600/Math.max(img.naturalWidth,img.naturalHeight));
+  c.width=Math.round(img.naturalWidth*k); c.height=Math.round(img.naturalHeight*k); c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+  URL.revokeObjectURL(url); stopCam(); gotSelfie(c);
+}
+
+/* ---------- colour maths ---------- */
+function lab(r,g,b){
+  const f=v=>{v/=255;return v<=0.04045?v/12.92:Math.pow((v+0.055)/1.055,2.4)};
+  const R=f(r),G=f(g),B=f(b);
+  let X=(R*0.4124+G*0.3576+B*0.1805)/0.95047, Y=R*0.2126+G*0.7152+B*0.0722, Z=(R*0.0193+G*0.1192+B*0.9505)/1.08883;
+  const h=t=>t>0.008856?Math.cbrt(t):7.787*t+16/116;
+  X=h(X);Y=h(Y);Z=h(Z);
+  return [116*Y-16, 500*(X-Y), 200*(Y-Z)];
+}
+// cover-crop src into a w x h canvas
+function cover(src,w,h){
+  const c=document.createElement('canvas'); c.width=w; c.height=h; const x=c.getContext('2d');
+  x.imageSmoothingQuality='high';
+  const sw=src.naturalWidth||src.width, sh=src.naturalHeight||src.height, a=w/h;
+  let cw=sw, ch=sw/a; if(ch>sh){ ch=sh; cw=sh*a; }
+  x.drawImage(src,(sw-cw)/2,(sh-ch)/2,cw,ch,0,0,w,h); return c;
+}
+// per-tile average colour: returns {lab:Float32Array(n*3), rgb:Uint8Array(n*3)}
+function stats(canvas,cols,rows){
+  const W=canvas.width,H=canvas.height, d=canvas.getContext('2d',{willReadFrequently:true}).getImageData(0,0,W,H).data;
+  const tw=W/cols, th=H/rows, n=cols*rows, L=new Float32Array(n*3), RGB=new Uint8Array(n*3);
+  for(let r=0;r<rows;r++) for(let c=0;c<cols;c++){
+    let R=0,G=0,B=0,k=0; const x0=Math.floor(c*tw),x1=Math.floor((c+1)*tw),y0=Math.floor(r*th),y1=Math.floor((r+1)*th);
+    for(let y=y0;y<y1;y++) for(let x=x0;x<x1;x++){ const i=(y*W+x)*4; R+=d[i];G+=d[i+1];B+=d[i+2];k++; }
+    const i=r*cols+c; R/=k;G/=k;B/=k; RGB.set([R,G,B],i*3); L.set(lab(R,G,B),i*3);
+  }
+  return {lab:L,rgb:RGB};
+}
+
+/* ---------- the sort: give every selfie tile exactly one cell ---------- */
+// assign[cell] = tile. Brightness rank-matching first (keeps the picture readable),
+// then thousands of pair swaps that only stick when they make the match better.
+function solve(sl,tl,n){
+  // tiny random jitter breaks ties, so flat areas (a letter's background) fill evenly, not top to bottom
+  const byL=(arr)=>{ const k=Float32Array.from({length:n},(_,i)=>arr[i*3]+Math.random()*0.6); return Array.from({length:n},(_,i)=>i).sort((a,b)=>k[a]-k[b]); };
+  const si=byL(sl), ti=byL(tl), assign=new Int32Array(n);
+  for(let k=0;k<n;k++) assign[ti[k]]=si[k];
+  const cost=(cell,tile)=>{ const a=cell*3,b=tile*3; const dL=tl[a]-sl[b], da=tl[a+1]-sl[b+1], db=tl[a+2]-sl[b+2]; return 2*dL*dL+da*da+db*db; };
+  const win=Math.max(24,Math.round(n/25)), iters=n*260;
+  for(let it=0;it<iters;it++){
+    let c1,c2;
+    if(Math.random()<0.8){ const k=(Math.random()*n)|0; let k2=k+(((Math.random()*2-1)*win)|0); if(k2<0)k2=0; if(k2>=n)k2=n-1; c1=ti[k]; c2=ti[k2]; }
+    else { c1=(Math.random()*n)|0; c2=(Math.random()*n)|0; }
+    if(c1===c2) continue;
+    const t1=assign[c1], t2=assign[c2];
+    if(cost(c1,t2)+cost(c2,t1) < cost(c1,t1)+cost(c2,t2)){ assign[c1]=t2; assign[c2]=t1; }
+  }
+  return assign;
+}
+
+/* ---------- stage ---------- */
+const st = {sheet:null, sl:null, tl:null, trgb:null, n:0, pos:null, from:null, to:null, delay:null, t0:0, anim:false, mode:'face', raf:0};
+
+function gotSelfie(c){ S.selfie=c; show('stage'); buildChips(); rebuild(true); }
+
+async function rebuild(autoSort){
+  const src=await targetSource(S.target); S.aspect=aspectOf(src);
+  S.cols=+$('density').value; S.rows=Math.max(8,Math.round(S.cols/S.aspect));
+  st.n=S.cols*S.rows;
+  st.sheet=cover(S.selfie,S.cols*TS,S.rows*TS);
+  st.sl=stats(st.sheet,S.cols,S.rows).lab;
+  const tg=stats(cover(src,S.cols*8,S.rows*8),S.cols,S.rows); st.tl=tg.lab; st.trgb=tg.rgb;
+  st.pos=new Float32Array(st.n); for(let i=0;i<st.n;i++) st.pos[i]=i;   // tile i sits in cell pos[i]
+  st.home=Int32Array.from(st.pos); st.mode='face'; st.dest=null;
+  sizeStage(); draw(0);
+  $('sortBtn').textContent='Sort me into the '+S.target.label.toLowerCase();
+  if(S.target.id==='letter') $('sortBtn').textContent='Sort me into '+S.target.letter;
+  $('stageNote').textContent=`${st.n.toLocaleString()} squares of you. Not one pixel from anywhere else.`;
+  if(autoSort) setTimeout(sortNow,700);
+}
+function computeDest(){
+  const assign=solve(st.sl,st.tl,st.n); const dest=new Int32Array(st.n);
+  for(let cell=0;cell<st.n;cell++) dest[assign[cell]]=cell;
+  return dest;
+}
+function sortNow(){
+  if(st.anim) return;
+  if(st.mode==='face'){ if(!st.dest) st.dest=computeDest(); go(st.dest,'target'); }
+  else go(st.home,'face');
+}
+function go(dest,mode){
+  const n=st.n; st.from=Int32Array.from(st.pos,v=>Math.round(v)); st.to=dest; st.delay=new Float32Array(n);
+  // stagger: darkest destination cells fill first, so the picture "develops" like a print
+  const order=Array.from({length:n},(_,i)=>i).sort((a,b)=>st.tl[dest[a]*3]-st.tl[dest[b]*3]);
+  const spread=Math.min(2200,900+n*0.4);
+  order.forEach((tile,k)=>st.delay[tile]=(k/n)*spread+Math.random()*180);
+  st.mode=mode; st.t0=performance.now(); st.anim=true; $('sortBtn').disabled=true;
+  cancelAnimationFrame(st.raf); st.raf=requestAnimationFrame(tick);
+}
+const ease=t=>t<.5?4*t*t*t:1-Math.pow(-2*t+2,3)/2;
+const DUR=1000;
+function tick(now){
+  const el=now-st.t0; let moving=false;
+  st.prog=st.prog||new Float32Array(st.n);
+  for(let i=0;i<st.n;i++){ let t=(el-st.delay[i])/DUR; if(t<1) moving=true; st.prog[i]=t<=0?0:t>=1?1:ease(t); }
+  draw(1);
+  if(moving) st.raf=requestAnimationFrame(tick);
+  else { st.anim=false; for(let i=0;i<st.n;i++) st.pos[i]=st.to[i]; draw(0); $('sortBtn').disabled=false;
+    $('sortBtn').textContent= st.mode==='target' ? 'Back to me' : ($('sortBtn').textContent.startsWith('Back')?'Sort me again':$('sortBtn').textContent);
+    if(st.mode==='face') $('sortBtn').textContent = S.target.id==='letter' ? 'Sort me into '+S.target.letter : 'Sort me into the '+S.target.label.toLowerCase();
+  }
+}
+function sizeStage(){
+  const cv=$('stageCanvas'), dpr=Math.min(2,window.devicePixelRatio||1);
+  const maxW=Math.min(window.innerWidth-40,860), maxH=window.innerHeight*0.62;
+  let tile=Math.floor(Math.min(maxW/S.cols, maxH/S.rows)*dpr*100)/100; if(tile<2) tile=2;
+  st.tile=tile; cv.width=Math.round(tile*S.cols); cv.height=Math.round(tile*S.rows);
+  cv.style.width=cv.width/dpr+'px'; cv.style.height=cv.height/dpr+'px';
+}
+// render the mosaic. animating=1 uses from/to/prog, else settled positions.
+function render(ctx,tile,animating){
+  const cols=S.cols, n=st.n, gap=$('grout').checked?Math.max(0.5,tile*0.06):0, tint=+$('tint').value/100;
+  ctx.fillStyle='#1c1b1a'; ctx.fillRect(0,0,ctx.canvas.width,ctx.canvas.height);
+  const sheet=st.sheet, drawT=(i,x,y,s)=>{
+    ctx.drawImage(sheet,(i%cols)*TS,((i/cols)|0)*TS,TS,TS,x+gap/2,y+gap/2,s-gap,s-gap);
+  };
+  const flying=[];
+  for(let i=0;i<n;i++){
+    let cell, x, y, s=tile;
+    if(animating){
+      const p=st.prog[i], a=st.from[i], b=st.to[i];
+      if(p>0&&p<1){ flying.push(i); continue; }
+      cell=p>=1?b:a;
+    } else cell=st.pos[i];
+    x=(cell%cols)*tile; y=((cell/cols)|0)*tile; drawT(i,x,y,s);
+    if(tint>0 && st.mode==='target' && (!animating||st.prog[i]>=1)) tintCell(ctx,cell,x,y,s,tint,gap);
+  }
+  for(const i of flying){
+    const p=st.prog[i], a=st.from[i], b=st.to[i];
+    const ax=(a%cols)*tile, ay=((a/cols)|0)*tile, bx=(b%cols)*tile, by=((b/cols)|0)*tile;
+    const dist=Math.hypot(bx-ax,by-ay), lift=Math.sin(Math.PI*p)*Math.min(tile*6,dist*0.18), grow=1+Math.sin(Math.PI*p)*0.35;
+    const s=tile*grow, x=ax+(bx-ax)*p-(s-tile)/2, y=ay+(by-ay)*p-lift-(s-tile)/2;
+    drawT(i,x,y,s);
+  }
+}
+function tintCell(ctx,cell,x,y,s,a,gap){
+  const r=st.trgb; ctx.fillStyle=`rgba(${r[cell*3]},${r[cell*3+1]},${r[cell*3+2]},${a})`; ctx.fillRect(x+gap/2,y+gap/2,s-gap,s-gap);
+}
+function draw(animating){ render($('stageCanvas').getContext('2d'),st.tile,animating); }
+
+function buildChips(){
+  const box=$('chips'); box.innerHTML='';
+  TARGETS.forEach(t=>{
+    const b=document.createElement('button'); b.className='chip'+(t.id===S.target.id?' on':''); b.title=t.label;
+    if(t.id==='letter'){ b.appendChild(letterCanvas(t.letter)); } else b.innerHTML=`<img src="${t.src}" alt="${t.label}">`;
+    b.onclick=async()=>{
+      if(st.anim) return;
+      if(t.id==='letter'){ const v=prompt('Which letter?',t.letter); if(!v) return; t.letter=Array.from(v.trim())[0]||t.letter; }
+      const prevAspect=S.aspect; S.target=t; buildChips();
+      const src=await targetSource(t);
+      if(Math.abs(aspectOf(src)-prevAspect)>0.01){ rebuild(true); return; }  // new grid shape: start from the face
+      const tg=stats(cover(src,S.cols*8,S.rows*8),S.cols,S.rows); st.tl=tg.lab; st.trgb=tg.rgb;
+      st.dest=computeDest(); go(st.dest,'target');                          // fly straight from picture to picture
+    };
+    box.appendChild(b);
+  });
+}
+
+async function save(){
+  const tile=20, c=document.createElement('canvas'); c.width=S.cols*tile; c.height=S.rows*tile;
+  render(c.getContext('2d'),tile,0);
+  const blob=await new Promise(r=>c.toBlob(r,'image/png'));
+  const name=`photo-sort-${S.target.id==='letter'?'letter-'+S.target.letter:S.target.id}-${st.mode}.png`;
+  const file=new File([blob],name,{type:'image/png'});
+  if(matchMedia('(pointer:coarse)').matches&&navigator.canShare&&navigator.canShare({files:[file]})){  // phone: share sheet, so it can go to Photos
+     try{ await navigator.share({files:[file]}); return; }catch(e){ if(e.name==='AbortError') return; } }
+  const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=name; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),4000);
+}
+
+/* ---------- wiring ---------- */
+buildCards();
+$('toShoot').onclick=openShoot;
+$('backPick').onclick=()=>{ stopCam(); show('pick'); };
+$('snap').onclick=()=>snap(false);
+$('timer').onclick=()=>snap(true);
+$('flip').onclick=()=>{ S.facing=S.facing==='user'?'environment':'user'; startCam(); };
+$('file').onchange=e=>fromFile(e.target.files[0]);
+$('sortBtn').onclick=sortNow;
+$('saveBtn').onclick=save;
+$('againBtn').onclick=()=>{ cancelAnimationFrame(st.raf); st.anim=false; openShoot(); };
+$('density').onchange=()=>{ if(!st.anim) rebuild(true); };
+$('tint').oninput=()=>{ if(!st.anim) draw(0); };
+$('grout').onchange=()=>{ if(!st.anim) draw(0); };
+window.addEventListener('resize',()=>{ if(!$('stage').hidden&&!st.anim){ sizeStage(); draw(0); } if(!$('shoot').hidden) sizeViewfinder(); });
+// test hook: ?demo=<target-id> skips the camera and uses targets/_demo.jpg as the selfie
+const qp=new URLSearchParams(location.search);
+if(qp.get('demo')){ const t=TARGETS.find(x=>x.id===qp.get('demo'))||TARGETS[0]; choose(t); loadImage('targets/_demo.jpg').then(i=>{ const c=cover(i,i.naturalWidth,i.naturalHeight); gotSelfie(c); }); }
+</script>
+</body>
+</html>
