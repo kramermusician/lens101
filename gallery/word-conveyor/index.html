@@ -18,6 +18,9 @@
   button { font:inherit; font-size:15px; background:transparent; color:var(--ink);
     border:1px solid var(--ink); border-radius:999px; padding:7px 16px; cursor:pointer; }
   button:hover { background:#fffdf7; }
+  button { white-space:nowrap; }
+  @media (max-width:560px) { #title { display:none; } #bar { gap:8px; padding:10px 12px; }
+    button { font-size:14px; padding:6px 11px; } }
   #help { position:fixed; left:18px; bottom:14px; font-size:14px; color:var(--soft); z-index:5; }
   #typer { position:fixed; opacity:0; left:0; top:0; width:60px; height:40px; font-size:16px;
     border:0; padding:0; resize:none; z-index:1; }
@@ -25,6 +28,12 @@
     background:rgba(246,241,230,.85); z-index:10; }
   #clearbox .card { background:#fffdf7; border:1px solid var(--ink); border-radius:14px; padding:24px 28px;
     max-width:420px; font-size:17px; line-height:1.45; }
+  #readbox { position:fixed; inset:0; display:none; z-index:4; background:rgba(246,241,230,.95);
+    overflow-y:auto; -webkit-overflow-scrolling:touch; }
+  #readbox .page { max-width:720px; margin:0 auto; padding:78px 24px 90px; }
+  #readtext { font:400 21px/1.6 "American Typewriter", "Courier New", Courier, monospace;
+    white-space:pre-wrap; overflow-wrap:break-word; user-select:text; -webkit-user-select:text; }
+  #readhint { margin-top:26px; font-size:15px; color:var(--soft); }
   #clearbox .row { display:flex; gap:10px; justify-content:flex-end; margin-top:18px; }
 </style>
 </head>
@@ -34,11 +43,16 @@
   <span id="title">Word Conveyor</span>
   <span id="count">0 words</span>
   <span class="spacer"></span>
+  <button id="readBtn" title="Pause and read what you wrote (Esc)">Read it</button>
   <button id="saveBtn" title="Download everything you wrote">Save .txt</button>
   <button id="clearBtn" title="Start a new page">New page</button>
 </div>
-<div id="help">Type. Space sends a word down the belt. Enter starts a new line in your file.</div>
+<div id="help">Type. Space sends a word down the belt. Enter starts a new line in your file. Esc pauses so you can read it.</div>
 <textarea id="typer" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Type here"></textarea>
+<div id="readbox"><div class="page">
+  <div id="readtext"></div>
+  <div id="readhint">Paused. Start typing and this page hides.</div>
+</div></div>
 <div id="clearbox"><div class="card">
   Start a new page? Your writing is cleared from this page. Save a .txt first if you want to keep it.
   <div class="row"><button id="clearNo">Keep writing</button><button id="clearYes">New page</button></div>
@@ -55,6 +69,7 @@ const INK = '#2f2f33', SOFT = '#8b857a', SLIP = '#fffdf7';
 const WORD_FONT = '600 21px "American Typewriter", "Courier New", Courier, monospace';
 const BIG_FONT = '600 36px "American Typewriter", "Courier New", Courier, monospace';
 const EAT_TIME = 1.5;          // seconds a bird needs for one word
+const GROUND_WAIT = 2;         // seconds a word lies on the ground before a bird may come for it
 const GRAV = 1500;              // px/s^2
 const STORE = 'word-conveyor-text-v1';
 
@@ -67,14 +82,17 @@ function layout() {
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
   const groundY = Math.round(H * 0.86);
   const beltY = Math.round(H * 0.5);
-  const x0 = Math.max(56, Math.round(W * 0.07));
-  const x1 = Math.round(W * (W < 700 ? 0.55 : 0.58));
-  L = { groundY, beltY, x0, x1, r: 12, chuteX: x0 + 64, typeY: beltY - 150 };
+  // the belt runs right to left: funnel at the right end, words fall off the left end
+  const x1 = W - Math.max(56, Math.round(W * 0.07));
+  const x0 = Math.round(W * (W < 700 ? 0.45 : 0.42));
+  const chuteX = x1 - 64;
+  L = { groundY, beltY, x0, x1, r: 12, chuteX, typeY: beltY - 150,
+    tx: Math.max(16, Math.min(chuteX - 240, W - 320)) };
   for (const w of pile) { w.x = Math.min(Math.max(4, w.x), W - w.w - 6); w.resting = false; }
   placeTyper();
 }
 function placeTyper() {
-  typer.style.left = (L.x0) + 'px';
+  typer.style.left = (L.tx) + 'px';
   typer.style.top = (L.typeY - 30) + 'px';
 }
 
@@ -122,6 +140,7 @@ typer.addEventListener('compositionend', () => { composing = false; processInput
 typer.addEventListener('input', () => { if (!composing) processInput(); });
 function processInput() {
   const v = typer.value;
+  if (reading && v !== current) closeRead();
   let cur = '';
   for (const ch of v) {
     if (ch === ' ' || ch === '\t' || ch === '\u00a0') { commitWord(cur); cur = ''; }
@@ -136,14 +155,52 @@ function processInput() {
 function focusTyper() { typer.focus({ preventScroll: true }); }
 cv.addEventListener('pointerdown', () => setTimeout(focusTyper, 0));
 window.addEventListener('keydown', e => {
-  if (document.activeElement !== typer && !e.metaKey && !e.ctrlKey && clearbox.style.display !== 'flex') focusTyper();
-  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') { e.preventDefault(); save(); }
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') { e.preventDefault(); save(); return; }
+  if (clearbox.style.display === 'flex') return;
+  if (e.key === 'Escape') { e.preventDefault(); reading ? closeRead() : openRead(); return; }
+  if (reading) {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;      // copy, select all and friends keep the page up
+    const step = { ArrowDown: 60, ArrowUp: -60, PageDown: readbox.clientHeight * 0.85, PageUp: -readbox.clientHeight * 0.85,
+      Home: -1e7, End: 1e7 }[e.key];
+    if (step) { e.preventDefault(); readbox.scrollBy(0, step); return; }
+    if (e.key.length === 1 || e.key === 'Backspace' || e.key === 'Enter' || e.key === 'Process' || e.key === 'Dead') closeRead();
+    else return;
+  }
+  if (document.activeElement !== typer && !e.metaKey && !e.ctrlKey) focusTyper();
 });
+
+// ---------- pause and read ----------
+const readbox = document.getElementById('readbox');
+const readtext = document.getElementById('readtext');
+const readBtn = document.getElementById('readBtn');
+let reading = false;
+function fullText() {
+  let out = text;
+  if (current) out += (out && !out.endsWith('\n') ? ' ' : '') + current;
+  return out;
+}
+function openRead() {
+  reading = true;
+  const t = fullText();
+  readtext.textContent = t || 'Nothing written yet.';
+  readtext.style.color = t ? '' : SOFT;
+  readbox.style.display = 'block';
+  readbox.scrollTop = readbox.scrollHeight;       // newest words in view
+  readBtn.textContent = 'Keep writing';
+  if (matchMedia('(pointer: coarse)').matches) typer.blur();   // phone: drop the keyboard to make room
+}
+function closeRead() {
+  if (!reading) return;
+  reading = false;
+  readbox.style.display = 'none';
+  readBtn.textContent = 'Read it';
+  focusTyper();
+}
+readBtn.onclick = () => { reading ? closeRead() : openRead(); };
 
 // ---------- save / clear ----------
 function save() {
-  let out = text;
-  if (current) out += (out && !out.endsWith('\n') ? ' ' : '') + current;
+  const out = fullText();
   const d = new Date(), p = n => String(n).padStart(2, '0');
   const name = `word-conveyor-${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}.txt`;
   const blob = new Blob([out + '\n'], { type: 'text/plain;charset=utf-8' });
@@ -151,11 +208,11 @@ function save() {
   a.href = URL.createObjectURL(blob); a.download = name;
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
-  focusTyper();
+  if (!reading) focusTyper();
 }
 const clearbox = document.getElementById('clearbox');
 document.getElementById('saveBtn').onclick = save;
-document.getElementById('clearBtn').onclick = () => { clearbox.style.display = 'flex'; };
+document.getElementById('clearBtn').onclick = () => { closeRead(); clearbox.style.display = 'flex'; };
 document.getElementById('clearNo').onclick = () => { clearbox.style.display = 'none'; focusTyper(); };
 document.getElementById('clearYes').onclick = () => {
   text = ''; current = ''; typer.value = ''; persist(); updateCount();
@@ -179,7 +236,7 @@ const crumbs = [];
 let spawnTimer = 0.4;
 
 function exposed(w) {
-  if (!w.resting || w.claimed) return false;
+  if (!w.resting || w.claimed || now - w.landedAt < GROUND_WAIT) return false;
   for (const o of pile) {
     if (o === w) continue;
     if (Math.abs((o.y + o.h) - w.y) < 4 && o.x < w.x + w.w - 2 && o.x + o.w > w.x + 2) return false;
@@ -188,7 +245,7 @@ function exposed(w) {
 }
 function spawnBird(word) {
   const sp = SPECIES[Math.floor(Math.random() * SPECIES.length)];
-  const fromLeft = Math.random() < 0.35;
+  const fromLeft = Math.random() < 0.65;
   const sx = fromLeft ? -60 : W + 60;
   const sy = H * (0.08 + Math.random() * 0.35);
   word.claimed = true;
@@ -275,9 +332,9 @@ function updateWords(dt) {
   // funnel -> belt
   if (queue.length) {
     const w = queue[0];
-    const startX = L.x0 + 8;
+    const startX = L.x1 - 8 - w.w;
     const last = belt[belt.length - 1];
-    const free = !last || last.x > startX + w.w + 14;
+    const free = !last || last.x + last.w < startX - 14;
     if (free) {
       queue.shift();
       w.state = 'drop'; w.dropT = 0; w.x = startX; w.fromY = L.typeY + 30;
@@ -292,12 +349,12 @@ function updateWords(dt) {
       w.y = w.fromY + (restY - w.fromY) * (w.dropT * w.dropT);
       if (w.dropT >= 1) w.state = 'ride';
     } else { w.y = restY; }
-    w.x += beltSpeed * dt;
-    if (w.x + w.w * 0.5 > L.x1) {        // tips off the end
+    w.x -= beltSpeed * dt;
+    if (w.x + w.w * 0.5 < L.x0) {        // tips off the left end
       belt.splice(i, 1);
-      w.vx = beltSpeed * (0.5 + Math.random() * 1.4) + 20 + Math.random() * 120;
+      w.vx = -(beltSpeed * (0.5 + Math.random() * 1.4) + 20 + Math.random() * 120);
       w.vy = -40 - Math.random() * 60;
-      w.av = (Math.random() * 2 + 1.5) * (Math.random() < 0.8 ? 1 : -1);
+      w.av = (Math.random() * 2 + 1.5) * (Math.random() < 0.8 ? -1 : 1);
       w.resting = false; w.landedAt = 1e12;
       pile.push(w);
     }
@@ -334,7 +391,7 @@ function updateWords(dt) {
         w.landedAt = now;
         // tall stacks spill sideways into a heap
         const rows = (L.groundY - floor) / w.h;
-        w.slide = (floor < L.groundY && Math.random() < Math.min(0.9, rows * 0.32)) ? (Math.random() < 0.65 ? 1 : -1) * (70 + Math.random() * 50) : 0;
+        w.slide = (floor < L.groundY && Math.random() < Math.min(0.9, rows * 0.32)) ? (Math.random() < 0.65 ? -1 : 1) * (70 + Math.random() * 50) : 0;
       }
       w.y = floor - w.h; w.vy = 0; w.resting = true; w.av = 0;
       w.ang += (w.rest - w.ang) * Math.min(1, dt * 14);
@@ -388,11 +445,11 @@ function drawBelt() {
   // moving cleats
   pencil(0.9);
   const gap = 22, off = beltOffset % gap;
-  for (let x = x0 + off; x < x1; x += gap) line(x, beltY, x - 3, beltY + 5);
-  for (let x = x1 - off; x > x0; x -= gap) line(x, beltY + 2 * r, x + 3, beltY + 2 * r - 5);
+  for (let x = x1 - off; x > x0; x -= gap) line(x, beltY, x + 3, beltY + 5);
+  for (let x = x0 + off; x < x1; x += gap) line(x, beltY + 2 * r, x - 3, beltY + 2 * r - 5);
   // rollers
   const nR = Math.max(3, Math.round((x1 - x0) / 70));
-  const rr = r - 3, rot = beltOffset / rr;
+  const rr = r - 3, rot = -beltOffset / rr;
   for (let i = 0; i <= nR; i++) {
     const cx = x0 + (x1 - x0) * i / nR, cy = beltY + r;
     pencil(1);
@@ -535,19 +592,23 @@ const NUDGES = ['keep going', 'what happens next?', 'one more word', 'say it ano
   'what do you see?', 'what do you hear?', 'add a detail', "don't stop now", 'the birds are hungry'];
 let lastKey = 0, started = false, flashLine = 0;
 function drawTyping() {
-  const x = L.x0, y = L.typeY;
+  const y = L.typeY;
   ctx.textBaseline = 'alphabetic';
+  ctx.font = BIG_FONT;
+  const cw = ctx.measureText(current).width;
+  const fit = wd => Math.max(8, Math.min(L.tx, W - 16 - wd));
+  const x = fit(cw + 8);
   if (!started && !current) {
     ctx.font = '400 22px "Helvetica Neue", Arial, sans-serif';
     ctx.fillStyle = SOFT;
-    ctx.fillText('Start typing. Every word rides the belt.', x, y - 26);
+    const msg = 'Start typing. Every word rides the belt.';
+    ctx.fillText(msg, fit(ctx.measureText(msg).width), y - 26);
   }
   ctx.font = BIG_FONT; ctx.fillStyle = INK;
   ctx.fillText(current, x, y);
-  const cw = ctx.measureText(current).width;
   if (Math.floor(now * 2) % 2 === 0 || now - lastKey < 0.6) { pencil(1.6); line(x + cw + 3, y - 30, x + cw + 3, y + 6); }
   pencil(0.8, SOFT);
-  line(x - 4, y + 12, x + Math.max(240, cw + 30), y + 12);
+  line(x - 4, y + 12, Math.min(W - 8, x + Math.max(240, cw + 30)), y + 12);
   if (flashLine > 0) {
     ctx.globalAlpha = flashLine;
     ctx.font = '400 18px "Helvetica Neue", Arial, sans-serif'; ctx.fillStyle = SOFT;
@@ -559,7 +620,8 @@ function drawTyping() {
     const k = Math.floor((now - 5) / 6) % NUDGES.length;
     ctx.globalAlpha = Math.min(1, (idle - 5) / 1.2) * 0.8;
     ctx.font = 'italic 400 20px Georgia, serif'; ctx.fillStyle = SOFT;
-    ctx.fillText(NUDGES[k] + ' ...', x, y - 48);
+    const nd = NUDGES[k] + ' ...';
+    ctx.fillText(nd, fit(ctx.measureText(nd).width), y - 48);
     ctx.globalAlpha = 1;
   }
 }
@@ -567,7 +629,7 @@ function drawTyping() {
 // ---------- loop ----------
 let now = 0, lastT = performance.now();
 function frame(t) {
-  const dt = Math.min(0.05, (t - lastT) / 1000); lastT = t; now += dt;
+  const dt = reading ? 0 : Math.min(0.05, (t - lastT) / 1000); lastT = t; now += dt;
   flashLine = Math.max(0, flashLine - dt * 0.8);
   updateWords(dt);
   updateBirds(dt);
@@ -594,7 +656,7 @@ layout();
 updateCount();
 focusTyper();
 requestAnimationFrame(frame);
-window.__wc = { pile, birds, belt, queue, get text() { return text; } };
+window.__wc = { pile, birds, belt, queue, commitWord, openRead, closeRead, get text() { return text; } };
 })();
 </script>
 </body>
