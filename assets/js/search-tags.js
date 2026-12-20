@@ -183,6 +183,11 @@ window.LENS_TAGS = {
     "mic", "languages", "multilingual", "poetry", "spoken word", "rap", "lyrics", "letters", "explode", "video",
     "record", "art installation", "touchdesigner", "ai", "computer vision"
   ],
+  "gallery/photo-sort-cam.html": [
+    "photo sort cam", "photo mosaic", "mosaic", "photomosaic", "selfie", "camera", "portrait", "pixels", "pixel art",
+    "squares", "tiles", "sort", "sorting", "great wave", "hokusai", "cat", "drums", "drum set", "trumpet", "piano",
+    "letter", "alphabet", "color", "light", "rearrange", "photo", "picture", "image", "모자이크", "马赛克", "mosaico"
+  ],
   "gallery/pen-lines.html": [
     "pen lines", "cricut", "cricut pen", "pen mode", "draw mode", "plotter", "pen plotter", "single line", "one line",
     "line art", "svg", "vector", "dxf", "halftone", "hatch", "crosshatch", "dots", "spiral", "scribble", "stipple",
