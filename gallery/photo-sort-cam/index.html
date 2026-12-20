@@ -373,9 +373,9 @@ $('density').onchange=()=>{ if(!st.anim) rebuild(true); };
 $('tint').oninput=()=>{ if(!st.anim) draw(0); };
 $('grout').onchange=()=>{ if(!st.anim) draw(0); };
 window.addEventListener('resize',()=>{ if(!$('stage').hidden&&!st.anim){ sizeStage(); draw(0); } if(!$('shoot').hidden) sizeViewfinder(); });
-// test hook: ?demo=<target-id> skips the camera and uses targets/_demo.jpg as the selfie
+// test hook: ?demo=<target-id> skips the camera and uses targets/demo-selfie.jpg as the selfie
 const qp=new URLSearchParams(location.search);
-if(qp.get('demo')){ const t=TARGETS.find(x=>x.id===qp.get('demo'))||TARGETS[0]; choose(t); loadImage('targets/_demo.jpg').then(i=>{ const c=cover(i,i.naturalWidth,i.naturalHeight); gotSelfie(c); }); }
+if(qp.get('demo')){ const t=TARGETS.find(x=>x.id===qp.get('demo'))||TARGETS[0]; choose(t); loadImage('targets/demo-selfie.jpg').then(i=>{ const c=cover(i,i.naturalWidth,i.naturalHeight); gotSelfie(c); }); }
 </script>
 </body>
 </html>
