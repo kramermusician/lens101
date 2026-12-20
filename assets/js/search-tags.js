@@ -183,6 +183,13 @@ window.LENS_TAGS = {
     "mic", "languages", "multilingual", "poetry", "spoken word", "rap", "lyrics", "letters", "explode", "video",
     "record", "art installation", "touchdesigner", "ai", "computer vision"
   ],
+  "gallery/pen-lines.html": [
+    "pen lines", "cricut", "cricut pen", "pen mode", "draw mode", "plotter", "pen plotter", "single line", "one line",
+    "line art", "svg", "vector", "dxf", "halftone", "hatch", "crosshatch", "dots", "spiral", "scribble", "stipple",
+    "contour", "centerline", "trace", "image to svg", "photo to drawing", "photo", "picture", "portrait", "engraving",
+    "procreate", "ipad", "chinese characters", "calligraphy", "hanzi", "kanji", "hangul", "handwriting", "card",
+    "print", "craft", "maker", "硬笔", "线条", "펜", "dibujo"
+  ],
   "gallery/countdown-combo.html": [
     "countdown combo", "timer", "countdown", "clock", "stopwatch", "time", "class timer", "classroom timer", "minutes",
     "seconds", "alarm", "band", "drums", "bass", "keys", "piano", "sax", "saxophone", "funk", "bossa", "bossa nova",
