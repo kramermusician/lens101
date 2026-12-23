@@ -189,7 +189,7 @@ window.LENS_TAGS = {
     "time lapse", "emergence", "swarm", "generative", "pheromone", "terrarium", "개미", "蚂蚁", "hormigas"
   ],
   "gallery/photo-sort-cam.html": [
-    "photo sort cam", "photo mosaic", "mosaic", "photomosaic", "selfie", "camera", "portrait", "pixels", "pixel art",
+    "photo sort cam", "live", "screensaver", "webcam", "starry night", "van gogh", "vermeer", "photo mosaic", "mosaic", "photomosaic", "selfie", "camera", "portrait", "pixels", "pixel art",
     "squares", "tiles", "sort", "sorting", "great wave", "hokusai", "cat", "drums", "drum set", "trumpet", "piano",
     "letter", "alphabet", "color", "light", "rearrange", "photo", "picture", "image", "모자이크", "马赛克", "mosaico"
   ],
