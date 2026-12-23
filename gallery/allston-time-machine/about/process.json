@@ -1,0 +1,502 @@
+{
+ "title": "How this was made",
+ "started": "2026-12-22",
+ "note": "Written as the work happened, by the lead session. Wrong turns are kept.",
+ "requests": [
+  "An interactive 3D exploration of Allston Brighton with a choice of year, changing every 25 years, by bike, transit, foot, car, helicopter, kayak and sailboat.",
+  "Go very far with this and be precise.",
+  "Be very detailed about Brooks Street, and include the highest snowfall days on record.",
+  "Research the trains and buses carefully, and include the stockyard and the New Balance campus.",
+  "Document the process, with an About view that covers every subagent and every step.",
+  "Publish it on the LENS 101 site as an exploration of AI 3D modeling."
+ ],
+ "steps": [
+  {
+   "n": 1,
+   "who": "Larry (lead)",
+   "what": "Looked for earlier work to build on. An older 3D driving game supplied three.js and a proven way to turn OpenStreetMap data into streets."
+  },
+  {
+   "n": 2,
+   "who": "Larry (lead)",
+   "what": "Checked public data. OpenStreetMap counted 17,921 buildings in the first search box. Boston publishes assessment records and roof data, the USGS publishes elevation, and the MBTA publishes current routes."
+  },
+  {
+   "n": 3,
+   "who": "Larry (lead)",
+   "what": "Downloaded the city's property records along with the elevation data and the transit schedule. Of 16,819 Allston and Brighton assessment rows, 988 have no usable build year. Rows are properties, condos included, not buildings."
+  },
+  {
+   "n": 4,
+   "who": "Larry (lead)",
+   "what": "Checked the most detailed street in city records. The request said Brook Street. Brighton has no Brook Street in the records, but 67 rows for Brooks Street, so the build uses Brooks Street."
+  },
+  {
+   "n": 5,
+   "who": "Larry (lead)",
+   "what": "Wrote the design contract: coordinates, data formats, file ownership, the honesty rule and the final checks."
+  },
+  {
+   "n": 6,
+   "who": "Larry (lead)",
+   "what": "Confirmed the street on OpenStreetMap: Brooks Street runs from Faneuil Street to Nonantum Road in Brighton. The nearest Brook Street is in Brookline."
+  },
+  {
+   "n": 7,
+   "who": "Larry (lead)",
+   "what": "Sent out the first wave of seven agents in parallel: five researchers, a map data engineer and an engine builder."
+  },
+  {
+   "n": 8,
+   "who": "Larry (lead)",
+   "what": "The project became public halfway through. Added rules for size, licenses, privacy and slower laptops to the contract, and sent them to the two builders already at work."
+  },
+  {
+   "n": 9,
+   "who": "Larry (lead)",
+   "what": "Chose Oak Square as the opening view, with Brooks Street as one of several featured places."
+  },
+  {
+   "n": 10,
+   "who": "Larry (lead)",
+   "what": "Checked the snow research against NOAA's daily Boston file from 1936 on. The ten biggest single days and the 2014-15 season total matched, and so did the storm totals that were re-added. A widely reported 37-inch depth from 2015 is not in that file, so it is marked inferred."
+  },
+  {
+   "n": 11,
+   "who": "Larry (lead)",
+   "what": "Started two builders early, because models can be made before the engine is finished: road vehicles with people, and boats with the river physics."
+  },
+  {
+   "n": 12,
+   "who": "Larry (lead)",
+   "what": "Sent the Stockyards and New Balance research to a modeler. At the same time, a second agent began to check every claim against its source."
+  },
+  {
+   "n": 13,
+   "who": "Larry (lead)",
+   "what": "Compared the Brooks Street files with the owner names in city records, to be sure that no resident's name had slipped in."
+  },
+  {
+   "n": 14,
+   "who": "Larry (lead)",
+   "what": "The Brooks Street research had checked no map or aerial photo from 1950 or 1975, so the same researcher went back to look for them while modeling began."
+  },
+  {
+   "n": 15,
+   "who": "Larry (lead)",
+   "what": "Sent the transit research to a modeler and to a separate fact-checker. The researcher had caught that the MBTA's current data shows the 65 bus ending at Ruggles, a change made after 2025."
+  },
+  {
+   "n": 16,
+   "who": "Larry (lead)",
+   "what": "Two researchers disagreed about when Nonantum Road was built. One said 1936, and the other said it was there by 1925. Sent the question back to the old maps instead of picking one."
+  },
+  {
+   "n": 17,
+   "who": "Neighborhood history researcher",
+   "what": "Settled the Nonantum Road question as far as the maps allow. The road is missing from the 1909 atlas and present in the 1925 one, so the app uses 1920 and marks it inferred. The 1936 date belonged to a different road, Leo Birmingham Parkway."
+  },
+  {
+   "n": 18,
+   "who": "Fact-checker, Stockyards and New Balance",
+   "what": "Found a front page from February 1910 reporting that fire destroyed the Brighton Abattoir. The research had shown the original buildings standing until 1957. The models and the records were sent back for correction."
+  },
+  {
+   "n": 19,
+   "who": "Larry (lead)",
+   "what": "Plotted the map for all eight years and looked at it. The later years were convincing. In 1875 there was a dense block of houses in Watertown that did not belong there. One street already had its modern shape in 1850. The map data engineer fixed both."
+  },
+  {
+   "n": 20,
+   "who": "Brooks Street researcher",
+   "what": "Found aerial photos and government maps for the middle years. Brooks Street once ran under four railroad tracks. By 1970 it ran under the Turnpike and two tracks. One photo collection sat behind a bot check, so it was left alone."
+  },
+  {
+   "n": 21,
+   "who": "Larry (lead)",
+   "what": "Looked at the first street views. Brooks Street already changed clearly from year to year. The river view had no river in it, sidewalks floated in Oak Square, and the 1850 fields looked like a golf course. The engine builder received these notes and fixed all three problems."
+  },
+  {
+   "n": 22,
+   "who": "Larry (lead)",
+   "what": "Looked at every vehicle and figure. You can tell the year from the clothes and vehicles alone. Several cyclists seemed to have a second head behind them, so two agents were asked to find out why."
+  },
+  {
+   "n": 23,
+   "who": "Fact-checker, transit and Brooks Street",
+   "what": "Found a streetcar line drawn on the wrong street, two buses with the wrong last stop, and cars shown on two lines before they existed. On Brooks Street it dated the railroad underpass to 1901-02 and showed that number 100 was a library and then a church school, not a house. The researchers and modelers then corrected all of it."
+  },
+  {
+   "n": 24,
+   "who": "Brooks Street researcher",
+   "what": "Corrected the Brooks Street records. A 1919 petition called the street muddy and uneven, so the smooth paving planned for 1925 was removed."
+  },
+  {
+   "n": 25,
+   "who": "Transit researcher",
+   "what": "Corrected the wrong routes and added service that had been missed, such as a trolley to Norumbega and express buses on the Turnpike."
+  },
+  {
+   "n": 26,
+   "who": "Map data engineer",
+   "what": "Fixed the early maps. State records replaced many of the guessed dates outside Boston. Roads that were widened later are now narrow in the early years, and the ground is whole where the Turnpike was cut in the 1960s."
+  },
+  {
+   "n": 27,
+   "who": "Stockyards and New Balance researcher",
+   "what": "Looked again at the 1910 fire. One newspaper said that the whole Abattoir was lost, and a trade paper said it was badly damaged. Atlases from 1916 and 1925 show nearly the same buildings as before. The lead had already asked for a new set of buildings after the fire and had to take that back."
+  },
+  {
+   "n": 28,
+   "who": "Brooks Street modeler",
+   "what": "Finished the street, and found that the trains were on the wrong track. Before about 1960 the railroad ran farther north, so the old trains would have driven through the factories."
+  },
+  {
+   "n": 29,
+   "who": "Map data engineer",
+   "what": "The wrong paving on Brooks Street turned out to be a rule that paved every side street too early. Side streets across the map are now dirt until 1925 and asphalt from 1950, which is still a general rule and not a record for each street."
+  },
+  {
+   "n": 30,
+   "who": "Larry (lead)",
+   "what": "Joined the engine, the interface, the Stockyards and Boston Landing into one app. The engine was ignoring the list of ground that the two sites had reserved, which would have let ordinary houses stand inside them. After the repair, every check ran again and passed."
+  },
+  {
+   "n": 31,
+   "who": "Larry (lead)",
+   "what": "Started the snow, which had to wait until every surface it covers was finished. Sent the information cards to an editor, because they read like research notes."
+  },
+  {
+   "n": 32,
+   "who": "Road vehicle and people modeler",
+   "what": "Solved the case of the second head. It was a figure used for measuring, standing behind the bicycles in the test picture. The street lamps and hydrants were finished in the same round."
+  },
+  {
+   "n": 33,
+   "who": "Larry (lead)",
+   "kind": "fix",
+   "what": "The card editor checked 40 of its own cards and found 5 that said more than the source. Sent all 236 to a different agent to be checked one by one."
+  },
+  {
+   "n": 34,
+   "who": "Fact-checker, information cards",
+   "kind": "fix",
+   "what": "Found 18 wrong cards out of 236. One said a hotel's architect designed it, when that architect only made it larger. A date for the old school did not match between two cards, so the lead went back to the record."
+  },
+  {
+   "n": 35,
+   "who": "Landmark modeler",
+   "what": "Placed 66 lost and standing landmarks, from the 1850 schoolhouse and the Great White Oak in Oak Square to Braves Field and Harvard Stadium."
+  },
+  {
+   "n": 36,
+   "who": "Larry (lead)",
+   "kind": "fix",
+   "what": "The landmark modeler said that some dates for Harvard's sports buildings came from its own memory. An AI's memory is not a source, so it was sent to find real ones or mark the buildings imagined."
+  },
+  {
+   "n": 37,
+   "who": "Larry (lead)",
+   "what": "Union Square looked empty, so the lead compared 25,060 building outlines on today's map with the app. Only two small ones were missing. The real problem was the ground, which was drawn as lawn between the shops."
+  },
+  {
+   "n": 38,
+   "who": "Transit modeler and simulator",
+   "what": "Finished every transit line for all eight years. Traced the railroad's older route from an 1899 atlas and a 1955 aerial photo, because the tracks moved later."
+  },
+  {
+   "n": 39,
+   "who": "Larry (lead)",
+   "kind": "fix",
+   "what": "Tried to ride in six different years and got on once. The vehicles were right, but boarding needed perfect timing. Sent it back so that one key press is enough."
+  },
+  {
+   "n": 40,
+   "who": "Street life builder",
+   "what": "Finished bicycles, driving, traffic and people for all eight years. In one early test, traffic in 1900 sank more than two meters into Brooks Street. The map had the modern road, which was dug out later to pass under the railroad."
+  },
+  {
+   "n": 41,
+   "who": "Larry (lead)",
+   "what": "Tried every way of traveling with real key presses. All of them worked. Sent back notes about the color of the streetcar tracks, a year bar that hid the vehicle and a map tile that failed to load."
+  },
+  {
+   "n": 42,
+   "who": "Landmark modeler",
+   "what": "Found real sources for Harvard's sports buildings. Dates that still have no source are now marked imagined. Rebuilt the Watertown Arsenal from its National Register record."
+  },
+  {
+   "n": 43,
+   "who": "Snow builder",
+   "what": "Finished the record snowfalls. The depth on the ground follows the measurements, and streets are packed, plowed or salted as they would have been in each period."
+  },
+  {
+   "n": 44,
+   "who": "Larry (lead)",
+   "kind": "fix",
+   "what": "Looked at eight snow scenes. They were convincing, except for a woman in a summer dress standing in a snowbank. The street life builder then gave everyone winter clothes."
+  },
+  {
+   "n": 45,
+   "who": "Engine builder",
+   "what": "Made nights readable, chose better starting views, rounded the street corners and paved the ground around the shops. Added about 10,300 backyard trees, all of them imagined."
+  },
+  {
+   "n": 46,
+   "who": "Larry (lead)",
+   "what": "Sent the code to a reviewer who had written none of it."
+  },
+  {
+   "n": 47,
+   "who": "Interface and About view builder",
+   "what": "Made the screens fit small laptops, hid place names behind buildings, and added a button that copies a link to the exact view."
+  },
+  {
+   "n": 48,
+   "who": "Stockyards and Boston Landing modeler",
+   "what": "Chose new starting points. In 1900 you stand at the cattle fence, and in 2025 you face the New Balance headquarters."
+  },
+  {
+   "n": 49,
+   "who": "Snow builder",
+   "what": "Gave fences, benches and bridges real snow depth, and removed a tremble in the snow that was one centimeter high."
+  },
+  {
+   "n": 50,
+   "who": "Code reviewer",
+   "kind": "fix",
+   "what": "Changed the year 40 times and found that the app kept old pictures in memory each time. Also found links that could freeze the page. The engine builder received a list of ten problems to fix."
+  },
+  {
+   "n": 51,
+   "who": "Engine builder",
+   "what": "Fixed the ten problems. After 40 year changes the app now holds 40 pictures in memory, and before the repair it held 387."
+  },
+  {
+   "n": 52,
+   "who": "Transit modeler and simulator",
+   "what": "Made boarding simple. You press one key and get on when the doors open. A test now takes a ride in all eight years, as a visitor would."
+  },
+  {
+   "n": 53,
+   "who": "Larry (lead)",
+   "kind": "fix",
+   "what": "Found cars that were parked in the path of the streetcars and moved them. Also tried a change to the snow on the roads, saw that it looked worse and took it back."
+  },
+  {
+   "n": 54,
+   "who": "Larry (lead)",
+   "what": "Looked at the main places in all eight years, ran every test again and published the page."
+  }
+ ],
+ "agents": [
+  {
+   "wave": 1,
+   "job": "Transit researcher",
+   "profile": "Pax",
+   "model": "Sonnet",
+   "task": "Every train, streetcar and bus line in the area, by year, with vehicles and sources.",
+   "status": "done",
+   "result": "87 records from an 1850 omnibus to the trolleys of 2025, corrected after a fact check. The routes have sources, but the exact vehicle on each route is usually inferred."
+  },
+  {
+   "wave": 1,
+   "job": "Stockyards and New Balance researcher",
+   "profile": "Pax",
+   "model": "Sonnet",
+   "task": "The cattle market, abattoir and stockyards, and the Boston Landing campus that replaced part of them.",
+   "status": "done",
+   "result": "61 records for the cattle industry and 21 for Boston Landing, corrected after a fact check. Old atlases moved some slaughterhouse buildings by up to 70 meters."
+  },
+  {
+   "wave": 1,
+   "job": "Brooks Street researcher",
+   "profile": "Pax",
+   "model": "Sonnet",
+   "task": "Brooks Street and Oak Square, house by house and decade by decade.",
+   "status": "done",
+   "result": "62 buildings and 8 outbuildings, dated with atlases from 1875 to 1925 because the city's build years were often wrong on this street. A second pass added aerial photos from the 1950s and 1977."
+  },
+  {
+   "wave": 1,
+   "job": "Neighborhood history researcher",
+   "profile": "Pax",
+   "model": "Sonnet",
+   "task": "Streets, the river's edge, landmarks and lost buildings in each of the eight years.",
+   "status": "done",
+   "result": "Collected 63 landmarks and the history of 33 streets. On a second pass it traced the old riverbanks from an 1875 atlas and replaced some guessed landmark sizes with published or measured ones."
+  },
+  {
+   "wave": 1,
+   "job": "Snow and daily life researcher",
+   "profile": "Pax",
+   "model": "Sonnet",
+   "task": "Finds Boston's record snowfalls and the details of daily life in each period.",
+   "status": "done",
+   "result": "34 snow records and 228 period details for the eight years. Of those details, 100 are marked imagined, and most of those are sizes or colors."
+  },
+  {
+   "wave": 1,
+   "job": "Map data engineer",
+   "profile": "Dex",
+   "model": "Sonnet",
+   "task": "Terrain, 3D buildings with build years, roads and water from public records.",
+   "status": "done",
+   "result": "Terrain, streets and the river, plus 24,654 buildings for 2025 and 1,494 for 1850. Added state records for the towns outside Boston after the first guesses put a whole district in the wrong century."
+  },
+  {
+   "wave": 1,
+   "job": "Engine builder",
+   "profile": "Tess",
+   "model": "Opus",
+   "task": "The 3D engine: terrain, streaming, camera, walking and the year switch.",
+   "status": "done",
+   "result": "Hills, streets, 24,000 buildings, river, light and trees, with a year change in about a second or less. A few busy views are heavier than the plan allowed."
+  },
+  {
+   "wave": 2,
+   "job": "Road vehicle and people modeler",
+   "profile": "Suzanne",
+   "model": "Opus",
+   "task": "Wagons, bicycles, cars, trucks and people for each period, built in code.",
+   "status": "done",
+   "result": "47 wagons, animals, bicycles, cars and trucks, people dressed for all eight years, and then street lamps, signs, hydrants and fences. Where each lamp or hydrant stands is imagined."
+  },
+  {
+   "wave": 2,
+   "job": "Boats, kayak and sailing builder",
+   "profile": "Rex",
+   "model": "Opus",
+   "task": "Period boats, paddling, and sailing with real wind angles.",
+   "status": "done",
+   "result": "17 boats, a paddling mode, a sailing mode and river traffic for every year. Its physics tests pass. Two boats can still overlap for a moment."
+  },
+  {
+   "wave": 2,
+   "job": "Stockyards and Boston Landing modeler",
+   "profile": "Tess",
+   "model": "Opus",
+   "task": "The cattle market, stockyards, abattoir and the New Balance campus, year by year.",
+   "status": "done",
+   "result": "The cattle market, stockyards and Abattoir, and the New Balance campus with its hotel still under construction. Most of the old heights and colors are guesses."
+  },
+  {
+   "wave": 2,
+   "job": "Fact-checker, Stockyards and New Balance",
+   "profile": "Pax",
+   "model": "Opus",
+   "task": "Opens the sources again and tries to prove the research wrong.",
+   "status": "done",
+   "result": "79 claims checked: 59 confirmed, 10 disputed, 6 wrong and 4 without support. It also found a 1910 fire that the research had missed."
+  },
+  {
+   "wave": 2,
+   "job": "Brooks Street modeler",
+   "profile": "Tess",
+   "model": "Opus",
+   "task": "Brooks Street house by house, in all eight years.",
+   "status": "done",
+   "result": "Brooks Street house by house in eight years, with the railroad crossing at street level first, then the underpass, then the Turnpike."
+  },
+  {
+   "wave": 2,
+   "job": "Transit modeler and simulator",
+   "profile": "Tess",
+   "model": "Opus",
+   "task": "Omnibuses, horsecars, streetcars, trains and buses that follow their real routes and take passengers.",
+   "status": "done",
+   "result": "Between 2 and 16 lines in each year, on their real routes. Many timetables and vehicle colors are inferred, and the 1850 omnibus is imagined."
+  },
+  {
+   "wave": 2,
+   "job": "Fact-checker, transit and Brooks Street",
+   "profile": "Pax",
+   "model": "Opus",
+   "task": "Opens the sources again and tries to prove the research wrong.",
+   "status": "done",
+   "result": "134 entries checked: 99 confirmed, 12 disputed, 12 wrong and 11 without support. It used an archived MBTA feed from October 2025 to check today's bus routes."
+  },
+  {
+   "wave": 2,
+   "job": "Landmark modeler",
+   "profile": "Tess",
+   "model": "Opus",
+   "task": "Oak Square in all eight years, lost places such as Braves Field, and landmarks that still stand.",
+   "status": "done",
+   "result": "66 landmarks. Several heights are guesses, and so are the places of some early Arsenal buildings."
+  },
+  {
+   "wave": 2,
+   "job": "Interface and About view builder",
+   "profile": "Hugo",
+   "model": "Opus",
+   "task": "The year picker, travel menu, snow list, map, information cards and this page.",
+   "status": "done",
+   "result": "The year picker, travel menu, snow list, map, cards and this page, for computers and phones. Not yet tested on a real phone."
+  },
+  {
+   "wave": 2,
+   "job": "Street life builder",
+   "profile": "Rex",
+   "model": "Opus",
+   "task": "Biking, driving, traffic and people on the sidewalks.",
+   "status": "done",
+   "result": "Bicycles, driving, traffic and people for eight years. Traffic signals and one-way streets before today are assumptions."
+  },
+  {
+   "wave": 3,
+   "job": "Snow builder",
+   "profile": "Tess",
+   "model": "Opus",
+   "task": "Record snowfalls at their true depth, on every surface and in every year.",
+   "status": "done",
+   "result": "34 storms, record days and depths, in every year. Drifts and plowing are imagined, and the measured depths are real.",
+   "needs": [
+    "Engine builder",
+    "Snow and daily life researcher"
+   ]
+  },
+  {
+   "wave": 3,
+   "job": "Card editor",
+   "profile": "Cosmo",
+   "model": "Sonnet",
+   "task": "Rewrites 249 information cards in plain words without adding facts.",
+   "status": "done",
+   "result": "236 cards rewritten and 13 dropped as duplicates or notes about method. In a check of 40 cards, 5 said more than the source did.",
+   "needs": [
+    "Neighborhood history researcher",
+    "Brooks Street researcher",
+    "Stockyards and New Balance researcher"
+   ]
+  },
+  {
+   "wave": 3,
+   "job": "Fact-checker, information cards",
+   "profile": "Pax",
+   "model": "Opus",
+   "task": "Compares every rewritten card with the research behind it.",
+   "status": "done",
+   "result": "Checked all 236 cards. 18 were wrong and are fixed. Most had changed the subject or added a detail.",
+   "needs": [
+    "Card editor"
+   ]
+  },
+  {
+   "wave": 4,
+   "job": "Code reviewer",
+   "profile": "Lisa",
+   "model": "Opus",
+   "task": "Tries to break the finished app and reports what a visitor would meet.",
+   "status": "done",
+   "result": "Ten problems, none of them serious for most visitors. Tried 48 combinations of year, snow and travel without getting stuck.",
+   "needs": [
+    "Engine builder",
+    "Street life builder",
+    "Transit modeler and simulator",
+    "Snow builder",
+    "Interface and About view builder"
+   ]
+  }
+ ]
+}

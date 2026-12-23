@@ -1,0 +1,13 @@
+{"note":"Who used whose work. An agent in process.json may also carry needs:[job, ...]; both are drawn.",
+"links":[
+["Snow and daily life researcher","Snow builder"],["Engine builder","Snow builder"],["Neighborhood history researcher","Card editor"],["Brooks Street researcher","Card editor"],["Stockyards and New Balance researcher","Card editor"],["Card editor","Fact-checker, information cards"],["Card editor","Interface and About view builder"],
+["Road vehicle and people modeler","Street life builder"],
+["Transit researcher","Transit modeler and simulator"],["Transit researcher","Fact-checker, transit and Brooks Street"],
+["Fact-checker, transit and Brooks Street","Transit modeler and simulator"],["Fact-checker, transit and Brooks Street","Brooks Street modeler"],
+["Brooks Street researcher","Brooks Street modeler"],["Brooks Street researcher","Fact-checker, transit and Brooks Street"],
+["Stockyards and New Balance researcher","Stockyards and Boston Landing modeler"],["Stockyards and New Balance researcher","Fact-checker, Stockyards and New Balance"],
+["Fact-checker, Stockyards and New Balance","Stockyards and Boston Landing modeler"],
+["Neighborhood history researcher","Map data engineer"],["Neighborhood history researcher","Landmark modeler"],
+["Snow and daily life researcher","Road vehicle and people modeler"],["Snow and daily life researcher","Boats, kayak and sailing builder"],
+["Snow and daily life researcher","Interface and About view builder"],
+["Map data engineer","Engine builder"],["Map data engineer","Interface and About view builder"],["Engine builder","Interface and About view builder"]]}
