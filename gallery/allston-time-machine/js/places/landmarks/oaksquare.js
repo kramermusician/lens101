@@ -1,5 +1,5 @@
 // Oak Square, where the app opens: the white oak, three schools, the car station, shops, firehouse and library.
-import { M, P, C, mat, tint, rect, toWorld, rng } from './_lib.js';
+import { M, P, C, mat, tint, rect, toWorld, rng } from './lib.js';
 const GREEN = [[-130.3, -106.8], [-136.2, -100.3], [-136.6, -92.9], [-133.5, -87.2], [-98, -83.3], [-92.4, -88], [-90, -95.1], [-90.8, -100.2], [-96.9, -108.5], [-104, -110]];
 const inset = (p, d) => { const c = p.reduce((a, q) => [a[0] + q[0] / p.length, a[1] + q[1] / p.length], [0, 0]); return p.map((q) => { const l = Math.hypot(q[0] - c[0], q[1] - c[1]); return [q[0] + (c[0] - q[0]) * d / l, q[1] + (c[1] - q[1]) * d / l]; }); };
 const strip = (a, b, w) => { const l = Math.hypot(b[0] - a[0], b[1] - a[1]), x = -(b[1] - a[1]) / l * w / 2, z = (b[0] - a[0]) / l * w / 2; return [[a[0] + x, a[1] + z], [b[0] + x, b[1] + z], [b[0] - x, b[1] - z], [a[0] - x, a[1] - z]]; };

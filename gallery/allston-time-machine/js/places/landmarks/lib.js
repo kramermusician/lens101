@@ -1,7 +1,7 @@
 // Building tools for the landmarks: walls with windows, columns, steps, roofs, stands and shopfronts.
 // One Kit draws either the detailed version or, with far = true, the plain version seen from a distance.
 import * as THREE from 'three';
-import { Kit, M, P, mat, tint, toWorld, maskOf, rng } from '../_placekit.js';
+import { Kit, M, P, mat, tint, toWorld, maskOf, rng } from '../placekit.js';
 export { M, P, mat, tint, toWorld, maskOf, rng };
 
 export const C = {

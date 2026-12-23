@@ -2,7 +2,7 @@
 // the detailed version of a cluster is built when the player comes near and dropped again far away.
 import * as THREE from 'three';
 import { YEARS, eraIndex } from '../config.js';
-import { LKit } from './landmarks/_lib.js';
+import { LKit } from './landmarks/lib.js';
 import oaksquare from './landmarks/oaksquare.js';
 import brightoncenter from './landmarks/brightoncenter.js';
 import hill from './landmarks/hill.js';

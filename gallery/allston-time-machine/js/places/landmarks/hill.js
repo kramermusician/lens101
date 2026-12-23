@@ -1,5 +1,5 @@
 // Nevins Hill and Warren Street: hospital, monastery, Bellevue and two Brighton High Schools.
-import { M, P, C, mat, tint, rect, floors, toWorld } from './_lib.js';
+import { M, P, C, mat, tint, rect, floors, toWorld } from './lib.js';
 const S = C.limeP;
 // a stepped, curved Mission gable standing on a wall top. w wide, h high, in a wall frame
 const mission = (k, m, x, y, w, h, z = 0.1) => { const p = [[-0.5, 0], [-0.5, 0.18], [-0.4, 0.22], [-0.36, 0.38], [-0.3, 0.52], [-0.2, 0.6], [-0.17, 0.78], [-0.1, 0.94], [0, 1], [0.1, 0.94], [0.17, 0.78], [0.2, 0.6], [0.3, 0.52], [0.36, 0.38], [0.4, 0.22], [0.5, 0.18], [0.5, 0]].map((q) => [x + q[0] * w, y + q[1] * h]); for (const d of [z, z - 0.5]) k.put(m, [[x, y, d], ...p.map((q) => [q[0], q[1], d])], [x, y, ...p.flat()], p.slice(1).flatMap((_, i) => [0, i + 1, i + 2])); for (let i = 1; i < p.length; i++) k.quad(S, [...p[i - 1], z + 0.08], [...p[i], z + 0.08], [...p[i], z - 0.55], [...p[i - 1], z - 0.55]); };

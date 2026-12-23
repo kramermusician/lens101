@@ -1,5 +1,5 @@
 // The southern hills: seminary, Cardinal's Residence, reservoir, cemetery, pond and the old estates.
-import { M, P, C, mat, tint, rect, floors, toWorld, rng } from './_lib.js';
+import { M, P, C, mat, tint, rect, floors, toWorld, rng } from './lib.js';
 const S = C.limeP, W = M.whitePaint;
 function seminary(k) {
   k.mark('st_johns', () => { // dark stone chateau with two towers, and the later Romanesque chapel

@@ -2,7 +2,7 @@
 // headquarters, the arenas, GBH, the station and the building site at the end of 2025.
 // Dates and sizes live in the table below. Shapes come from published photos, studied and not copied.
 import * as THREE from 'three';
-import { Kit, M, P, mat, tint, toWorld, bearing } from './_placekit.js';
+import { Kit, M, P, mat, tint, toWorld, bearing } from './placekit.js';
 
 export const id = 'boston-landing';
 const S = {

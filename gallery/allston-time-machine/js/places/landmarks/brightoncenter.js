@@ -1,5 +1,5 @@
 // Brighton Center: town hall, Egyptian Theatre, police station, schools, libraries and St. Columbkille.
-import { M, P, C, mat, tint, rect, floors } from './_lib.js';
+import { M, P, C, mat, tint, rect, floors } from './lib.js';
 const W = M.whitePaint, S = C.limeP;
 function civic(k) {
   k.mark('town_hall', () => { // Greek temple with six Ionic columns

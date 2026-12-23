@@ -287,6 +287,12 @@
    "n": 54,
    "who": "Larry (lead)",
    "what": "Looked at the main places in all eight years, ran every test again and published the page."
+  },
+  {
+   "n": 55,
+   "who": "Larry (lead)",
+   "kind": "fix",
+   "what": "Opened the public page and found that Oak Square had lost its landmarks. The web host leaves out any file with a name that starts with an underscore. Renamed three files and published again."
   }
  ],
  "agents": [

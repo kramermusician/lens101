@@ -1,5 +1,5 @@
 // Commonwealth Avenue: Braves Field and what became of it, the Armory, the Packard building and Automobile Row.
-import { M, P, C, mat, tint, rect, floors, toWorld } from './_lib.js';
+import { M, P, C, mat, tint, rect, floors, toWorld } from './lib.js';
 const S = C.limeP, PARK = [3837.8, -302.3, 61.7], HOME = [3871.3, -320.3, 61.7]; // home plate; x runs down the first base line, the field lies on the -z side
 function ballpark(k) {
   k.mark('braves_field', () => {}); k.mark('nickerson_field', () => {});

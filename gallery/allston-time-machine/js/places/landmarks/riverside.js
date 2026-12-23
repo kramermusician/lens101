@@ -1,5 +1,5 @@
 // Along the river: the Speedway, Watertown Arsenal, Beacon Trotting Park, the Riverside Hotel and the skating rink.
-import { M, P, C, mat, tint, rect, floors, toWorld } from './_lib.js';
+import { M, P, C, mat, tint, rect, floors, toWorld } from './lib.js';
 const S = C.limeP, W = M.whitePaint;
 function speedway(k) {
   k.mark('speedway_hq', () => { const m = C.brownShingle, t = tint(C.green, 0x3f5a48), r = M.shingle, win = (y, o = {}) => ({ y, h: 1.5, w: 1.1, trim: t, panes: [3, 4], ...o });

@@ -1,7 +1,7 @@
 // The cattle story: the Brighton Center market, the Abattoir on the river, the railroad Stock Yards,
 // and the restaurant that kept the name. Dates and sizes live in the table below.
 import * as THREE from 'three';
-import { Kit, Herds, M, P, tint, toWorld } from './_placekit.js';
+import { Kit, Herds, M, P, tint, toWorld } from './placekit.js';
 
 export const id = 'stockyards';
 const BAHS = 'https://bahistory.org/', S = {

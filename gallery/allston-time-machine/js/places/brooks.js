@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { U, GLSL_NOISE, patch } from '../shared.js';
 import { FLEET, makeTraffic } from '../models/road.js';
-import { M, FR, Pen, material, rng, pick, col, house, style, window_, door, bay, rail, steps, gable, hip, flatRoof, mansard, chimney, sideOf, era } from './_houses.js';
+import { M, FR, Pen, material, rng, pick, col, house, style, window_, door, bay, rail, steps, gable, hip, flatRoof, mansard, chimney, sideOf, era } from './houses.js';
 
 const D = await fetch(new URL('../../data/places/brooks.json', import.meta.url)).then((r) => { if (!r.ok) throw new Error('brooks.json ' + r.status); return r.json(); });
 export const id = 'brooks';

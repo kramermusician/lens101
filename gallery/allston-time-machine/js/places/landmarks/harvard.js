@@ -1,5 +1,5 @@
 // Harvard in Allston: the Stadium, boathouses, Business School, science complex, and Barry's Corner before them.
-import { M, P, C, mat, tint, rect, floors, rng, toWorld } from './_lib.js';
+import { M, P, C, mat, tint, rect, floors, rng, toWorld } from './lib.js';
 const S = C.limeP, W = M.whitePaint;
 const X1 = 87, XC = -23.5; // the open end and the center of the curved end
 // a point on the horseshoe: i-th column line, r meters from the long axis

@@ -1,5 +1,5 @@
 // Union Square and the middle of Allston: the spired church, Odd Fellows Hall, the theater and a school.
-import { M, P, C, mat, tint, rect, floors, toWorld } from './_lib.js';
+import { M, P, C, mat, tint, rect, floors, toWorld } from './lib.js';
 const S = C.limeP, W = M.whitePaint;
 function square(k) {
   k.mark('union_sq_church', () => { const x = 7.5, z = 13, h = 8.4, m = M.whiteClap, win = (y, H) => ({ y, h: H, w: 1.4, arch: true, panes: [3, 7] }); k.mass(rect(-x, x, -z, z), 0, h, m, [(L) => { for (const c of [1.7, L - 1.7]) { k.window(c, 2.2, 1.4, 4.6, win()); } }, { n: 5, rows: [win(2.2, 4.8)] }, null, { n: 5, rows: [win(2.2, 4.8)] }], { base: 1, baseM: C.granite, quoin: W, cornice: { h: 0.5, out: 0.35 } }); k.gable(C.slate, -x, x, -z, z, h, 4.4, 0.5, 'z', m);
