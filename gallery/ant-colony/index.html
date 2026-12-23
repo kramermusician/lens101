@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Ant Colony</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><g fill='%23b3121c'><circle cx='8' cy='16' r='4'/><circle cx='16' cy='16' r='4.5'/><ellipse cx='25' cy='16' rx='6' ry='5'/></g></svg>">
+<link rel="stylesheet" href="style.css"></head><body>
+<div id="stage"></div>
+<div id="load"><p>Digging the nest</p></div>
+<div id="hud" hidden>
+  <section id="colony" class="card">
+    <input id="cname" aria-label="Colony name" maxlength="32" spellcheck="false"><p id="latin"></p>
+    <p id="mood" aria-live="polite"></p>
+    <dl id="stats"></dl>
+    <details id="notes" open><summary>Field notes</summary><ol id="log"></ol></details>
+    <p class="fine" id="founded"></p>
+    <div class="row"><button id="newc">New colony</button></div>
+  </section>
+  <section id="time" class="card"><div id="clock"><span id="day"></span><span id="hour"></span></div><div id="speeds" role="group" aria-label="Speed of time"></div><div id="skips"><button data-skip="86400">Skip a day</button><button data-skip="604800">Skip a week</button></div></section>
+  <section id="sky" class="card">
+    <div id="wx" role="group" aria-label="Weather"></div>
+    <label>Temperature <output id="to"></output><input type="range" id="temp" min="-12" max="48" step="1"></label>
+    <label>Wind <output id="wo"></output><input type="range" id="wind" min="0" max="1" step=".05"></label>
+    <dl id="temps"></dl>
+    <label class="tick"><input type="checkbox" id="auto"> Let the weather change by itself</label>
+    <label class="tick"><input type="checkbox" id="hold"> Keep it daytime</label>
+    <label class="tick"><input type="checkbox" id="scent"> Show scent trails</label>
+    <label class="tick"><input type="checkbox" id="dof"> Soft focus</label>
+    <label class="tick"><input type="checkbox" id="snd"> Sound</label>
+    <div class="row" id="cams"><button data-cam="all">Whole tank</button><button data-cam="nest">Nest</button><button data-cam="top">Surface</button></div><button id="hide">Hide panels (H)</button>
+  </section>
+  <section id="info" class="card" hidden></section>
+  <div id="tip" class="card" hidden><p></p><div class="row" id="turn"><button data-turn="yaw">Turn (E)</button><button data-turn="tip">Tip over (R)</button></div><button id="done">Done (Esc)</button></div>
+  <nav id="shelf" class="card"><div id="tabs" role="tablist"></div><div id="items"></div></nav>
+  <button id="show">Show panels (H)</button><button id="mcol" class="m">Colony</button><button id="msky" class="m">Weather</button>
+</div>
+<dialog id="fresh"><form method="dialog"><h1>Start a colony</h1><p id="freshmsg"></p><label>Name<input id="fname" maxlength="32"></label><fieldset id="fsp"><legend>Species</legend></fieldset><fieldset id="fpop"><legend>Size</legend></fieldset><div class="row"><button id="fgo" value="go">Open the nest</button><button id="fno" value="no" formnovalidate>Cancel</button></div><div id="past"></div></form></dialog>
+<dialog id="away"><form method="dialog"><h1 id="awh"></h1><ul id="awl"></ul><button>Back to the colony</button></form></dialog>
+<script type="module" src="js/main.js"></script></body></html>
