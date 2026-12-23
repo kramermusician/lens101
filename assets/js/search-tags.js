@@ -183,6 +183,11 @@ window.LENS_TAGS = {
     "mic", "languages", "multilingual", "poetry", "spoken word", "rap", "lyrics", "letters", "explode", "video",
     "record", "art installation", "touchdesigner", "ai", "computer vision"
   ],
+  "gallery/ant-colony.html": [
+    "ant colony", "ant", "ants", "ant farm", "insects", "bugs", "nature", "animals", "biology", "science", "nest", "queen",
+    "simulation", "sandbox", "game", "3d", "three.js", "physics", "stack", "banana", "can", "weather", "rain", "snow",
+    "time lapse", "emergence", "swarm", "generative", "pheromone", "terrarium", "개미", "蚂蚁", "hormigas"
+  ],
   "gallery/photo-sort-cam.html": [
     "photo sort cam", "photo mosaic", "mosaic", "photomosaic", "selfie", "camera", "portrait", "pixels", "pixel art",
     "squares", "tiles", "sort", "sorting", "great wave", "hokusai", "cat", "drums", "drum set", "trumpet", "piano",
