@@ -4,6 +4,12 @@
 // A tile with no entry here is still searchable by its title, tag line, and description.
 // When you add a tile to index.html, add a line here with the same href.
 window.LENS_TAGS = {
+  "gallery/allston-time-machine.html": [
+    "3d", "3d model", "map", "city", "boston", "brighton", "allston", "neighborhood", "history", "old photos", "time travel",
+    "time machine", "ai", "claude", "agents", "ai art", "three.js", "simulation", "game", "explore", "walk", "bike", "drive",
+    "train", "trolley", "streetcar", "bus", "mbta", "helicopter", "kayak", "sailing", "charles river", "snow", "blizzard",
+    "architecture", "houses", "stockyards", "new balance", "historia", "역사", "历史"
+  ],
   "gallery/paper-flipbook.html": [
     "flipbook", "flip book", "paper", "draw on paper", "pencil", "sketch", "doodle", "cartoon", "animation", "animate",
     "gif", "make a gif", "moving picture", "frames", "frame by frame", "grid", "printable", "print", "worksheet",
