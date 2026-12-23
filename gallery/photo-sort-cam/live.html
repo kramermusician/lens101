@@ -1,0 +1,431 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#0e0d0c">
+<title>Photo Sort Cam Live</title>
+<style>
+  :root{--cream:#f6efe3;--clay:#d9774b;--night:#0e0d0c}
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:var(--night);color:var(--cream);overflow:hidden;font-family:"Avenir Next","Helvetica Neue",system-ui,sans-serif;-webkit-tap-highlight-color:transparent}
+  [hidden]{display:none!important}
+  canvas#gl{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:manipulation}
+  body.idle{cursor:none}
+  #cap{position:fixed;left:calc(28px + env(safe-area-inset-left));bottom:calc(26px + env(safe-area-inset-bottom));pointer-events:none;opacity:0;transition:opacity 1.2s,transform .5s;background:rgba(14,13,12,.62);padding:12px 18px;border-radius:14px;max-width:calc(100vw - 56px)}
+  #cap.on{opacity:1}
+  body:not(.idle) #cap{transform:translateY(-84px)}
+  #capTitle{font-size:22px}
+  #capCount{font-size:17px;opacity:.85;margin-top:3px;font-variant-numeric:tabular-nums}
+  #bar{position:fixed;left:0;right:0;bottom:0;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:center;padding:14px 16px calc(14px + env(safe-area-inset-bottom));background:rgba(14,13,12,.8);transition:opacity .5s,transform .5s;font-size:16px}
+  body.idle #bar{opacity:0;transform:translateY(100%);pointer-events:none;visibility:hidden;transition:opacity .5s,transform .5s,visibility 0s .5s}
+  button,select,input,.link{font:inherit;color:var(--cream);background:rgba(246,239,227,.12);border:1px solid rgba(246,239,227,.28);border-radius:999px;padding:9px 16px;min-height:42px}
+  button,select{cursor:pointer}
+  button:hover{background:rgba(246,239,227,.22)}
+  :focus-visible{outline:3px solid var(--clay);outline-offset:2px}
+  select option{color:#222}
+  #word{width:9.5em}
+  .link{text-decoration:none;display:inline-flex;align-items:center}
+  #start{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;padding:24px;background:rgba(14,13,12,.38);transition:opacity .8s}
+  #start.gone{opacity:0;pointer-events:none}
+  .panel{background:rgba(14,13,12,.86);border-radius:26px;padding:34px 38px;max-width:560px;text-align:center}
+  .panel h1{font-size:clamp(30px,5vw,44px);font-weight:600;margin:0 0 10px}
+  .panel p{font-size:20px;line-height:1.45;margin:0 0 22px}
+  .panel .small{font-size:16px;opacity:.8;margin:20px 0 0}
+  .row{display:flex;gap:12px;justify-content:center;flex-wrap:wrap}
+  .big{font-size:20px;padding:14px 28px}
+  .warm{background:#b9572d;border-color:#b9572d}.warm:hover{background:#a34a24}
+  @media (max-width:640px){#bar{gap:8px;font-size:15px}.panel{padding:26px 22px}.panel p{font-size:18px}body:not(.idle) #cap{transform:translateY(-190px)}}
+</style>
+</head>
+<body class="idle">
+<canvas id="gl"></canvas>
+<div id="cap" aria-live="off"><div id="capTitle"></div><div id="capCount"></div></div>
+
+<div id="bar">
+  <button id="next">Next picture</button>
+  <label>Squares <select id="level"><option value="auto">few to many</option></select></label>
+  <label>Speed <select id="speed"><option value=".6">slow</option><option value="1" selected>normal</option><option value="1.6">fast</option></select></label>
+  <input id="word" maxlength="12" placeholder="Add a word" aria-label="Add a word to the pictures" autocomplete="off">
+  <button id="cam">Start camera</button>
+  <button id="full">Full screen</button>
+  <a class="link" href="index.html">Selfie version</a>
+</div>
+
+<div id="start"><div class="panel">
+  <h1>Photo Sort Cam Live</h1>
+  <p>Your camera is cut into squares. The squares move until they make a different picture, and they stay live the whole time.</p>
+  <div class="row"><button id="go" class="warm big">Start my camera</button><button id="demo" class="big">Watch the demo</button></div>
+  <p class="small" id="msg" role="status">Nothing is recorded or uploaded. Move the mouse or tap to see the controls.</p>
+</div></div>
+
+<script>
+/* Photo Sort Cam Live. One file, no libraries, nothing leaves the device.
+   Every square is a live window onto one patch of the camera frame. A worker decides which
+   square sits in which cell (each used exactly once); the GPU flies them there. */
+const $=id=>document.getElementById(id), qp=new URLSearchParams(location.search);
+const TARGETS=[
+  {label:'The Great Wave, Hokusai',src:'targets/great-wave.jpg',fit:'cover'},
+  {label:'Cat',src:'targets/cat.jpg',flat:1},
+  {label:'The Starry Night, Van Gogh',src:'targets/starry-night.jpg',fit:'cover'},
+  {label:'Drum set',src:'targets/drumset.jpg',flat:1,zoom:1.12},
+  {label:'Girl with a Pearl Earring, Vermeer',src:'targets/pearl-earring.jpg',flat:1},
+  {label:'The time right now',text:()=>{const d=new Date();return [String(d.getHours()%12||12),String(d.getMinutes()).padStart(2,'0')];},clock:true},
+  {label:'Piano',src:'targets/piano.jpg'},
+  {label:'Earth from Apollo 17',src:'targets/earth.jpg',flat:1},
+  {label:'Self-portrait, Van Gogh',src:'targets/van-gogh.jpg'},
+  {label:'Trumpet',src:'targets/trumpet.jpg',flat:1,zoom:1.1},
+];
+const coarse=matchMedia('(pointer:coarse)').matches, calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
+const ROWS=[6,12,24,48,96,192];           // squares along the short side at each level
+let maxLevel=coarse?4:5;
+ROWS.slice(0,maxLevel+1).forEach((r,i)=>{const o=document.createElement('option');o.value=i;o.textContent=['very few','few','some','many','lots','maximum'][i];$('level').appendChild(o);});
+
+/* ---------- worker: colour averages and the matching ---------- */
+const workerSrc=`
+function lin(v){v/=255;return v<=0.04045?v/12.92:Math.pow((v+0.055)/1.055,2.4)}
+const LUT=Float32Array.from({length:256},(_,i)=>lin(i));
+const h=t=>t>0.008856?Math.cbrt(t):7.787*t+16/116;
+function stats(px,cols,rows,k){            // average each k x k block, then sRGB to Lab; brightness counts double
+  const n=cols*rows,W=cols*k,o=new Float32Array(n*3),q=k*k;
+  for(let r=0;r<rows;r++)for(let c=0;c<cols;c++){
+    let R=0,G=0,B=0;
+    for(let y=r*k;y<(r+1)*k;y++){let i=(y*W+c*k)*4;for(let x=0;x<k;x++,i+=4){R+=LUT[px[i]];G+=LUT[px[i+1]];B+=LUT[px[i+2]];}}
+    R/=q;G/=q;B/=q;
+    const X=h((R*.4124+G*.3576+B*.1805)/.95047),Y=h(R*.2126+G*.7152+B*.0722),Z=h((R*.0193+G*.1192+B*.9505)/1.08883),i=(r*cols+c)*3;
+    o[i]=(116*Y-16)*1.414;o[i+1]=500*(X-Y);o[i+2]=200*(Y-Z);
+  }
+  return o;
+}
+function rank(a,n){const k=new Float32Array(n),o=new Uint32Array(n);for(let i=0;i<n;i++){k[i]=a[i*3]+Math.random()*.8;o[i]=i;}return o.sort((x,y)=>k[x]-k[y]);}
+onmessage=e=>{
+  const t0=performance.now();
+  const {id,cols,rows,k,cam,tgt,iters,minGain}=e.data,n=cols*rows,s=stats(cam,cols,rows,k),t=stats(tgt,cols,rows,k),ti=rank(t,n);
+  let A=e.data.assign;
+  if(!A){A=new Int32Array(n);const si=rank(s,n);for(let i=0;i<n;i++)A[ti[i]]=si[i];}
+  const wide=Math.max(12,Math.round(n/25)),near=Math.max(12,Math.round(n/160)),N=n*iters;
+  for(let it=0;it<N;it++){
+    const i=(Math.random()*n)|0;let c1,c2;
+    if(it&3){const win=it&4?wide:near;let j=i+(((Math.random()*2-1)*win)|0);if(j<0||j>=n)continue;c1=ti[i];c2=ti[j];}
+    else{c1=i;c2=(Math.random()*n)|0;}
+    const t1=A[c1],t2=A[c2],a=c1*3,b=c2*3,p=t1*3,q=t2*3;
+    // squared-error saving from swapping two squares
+    const g=2*((t[a]-t[b])*(s[q]-s[p])+(t[a+1]-t[b+1])*(s[q+1]-s[p+1])+(t[a+2]-t[b+2])*(s[q+2]-s[p+2]));
+    if(g>minGain){A[c1]=t2;A[c2]=t1;}
+  }
+  const L=new Float32Array(n);for(let i=0;i<n;i++)L[ti[i]]=i/n;
+  postMessage({id,A,L,ms:performance.now()-t0},[A.buffer,L.buffer]);
+};`;
+const worker=new Worker(URL.createObjectURL(new Blob([workerSrc],{type:'text/javascript'})));
+const jobs=new Map(); let jobId=0;
+worker.onmessage=e=>{const f=jobs.get(e.data.id);jobs.delete(e.data.id);f&&f(e.data);};
+
+/* ---------- picture sources ---------- */
+const loadOnce=src=>new Promise((ok,bad)=>{const i=new Image();i.onload=()=>ok(i);i.onerror=()=>bad(new Error('could not load '+src));i.src=src;});
+async function loadImage(src){for(let n=0;;n++){try{return await loadOnce(src);}catch(e){if(n>=4)throw e;await new Promise(r=>setTimeout(r,600*(n+1)));}}}
+const canvas=(w,h)=>{const c=document.createElement('canvas');c.width=w;c.height=h;return c;};
+function textCanvas(parts,W,H,clock){
+  const c=canvas(W,H),x=c.getContext('2d');x.fillStyle='#14283a';x.fillRect(0,0,W,H);
+  const lines=clock?(W>H?[parts.join(':')]:parts):parts;
+  const font=s=>'800 '+s+'px "Avenir Next","Helvetica Neue","Apple SD Gothic Neo","PingFang SC","Hiragino Sans",sans-serif';
+  x.font=font(100);const w=Math.max(...lines.map(l=>x.measureText(l).width));
+  const s=100*Math.min(W*.86/w,H*.86/(lines.length*82));
+  x.font=font(s);x.fillStyle='#ffd27a';x.textAlign='center';x.textBaseline='middle';
+  lines.forEach((l,i)=>x.fillText(l,W/2,H/2+(i-(lines.length-1)/2)*s*.86+s*.04));
+  return c;
+}
+// lay a target over the whole screen; pictures with plain backgrounds have their edges stretched outward
+function layTarget(t,W,H){
+  if(t.text) return textCanvas(t.text(),W,H,t.clock);
+  const c=canvas(W,H),x=c.getContext('2d'),im=t.img,iw=im.naturalWidth,ih=im.naturalHeight;
+  x.imageSmoothingQuality='high';
+  const k=t.fit==='cover'?Math.max(W/iw,H/ih):Math.min(W/iw,H/ih)*(t.zoom||1);
+  const w=iw*k,hh=ih*k,l=(W-w)/2,tp=(H-hh)/2;
+  const m=t.flat?1:8;   // plain background: one average color; otherwise 8 soft steps, so no streaks
+  const strip=(sx,sy,sw,sh,cw,ch,...to)=>{const q=canvas(cw,ch),y=q.getContext('2d');y.imageSmoothingQuality='high';y.drawImage(im,sx,sy,sw,sh,0,0,cw,ch);x.drawImage(q,...to);};
+  if(l>0){strip(0,0,8,ih,1,m,0,tp,l+1,hh);strip(iw-8,0,8,ih,1,m,l+w-1,tp,l+1,hh);}
+  if(tp>0){strip(0,0,iw,8,m,1,l,0,w,tp+1);strip(0,ih-8,iw,8,m,1,l,tp+hh-1,w,tp+1);}
+  x.drawImage(im,l,tp,w,hh);
+  return c;
+}
+
+/* ---------- camera, or the demo portrait standing in for it ---------- */
+const video=document.createElement('video');video.muted=true;video.playsInline=true;video.setAttribute('playsinline','');
+const cam={live:false,stream:null,mirror:true,devices:[],at:0};
+let demoImg=null;const demoC=canvas(960,720),demoX=demoC.getContext('2d');
+function source(){
+  if(cam.live&&video.readyState>=2) return video;
+  if(demoImg){                             // slow drift so the demo behaves like a moving person
+    const t=performance.now()/1000,w=720+40*Math.sin(t*.31),hh=w*.75,X=(960-w)/2+60*Math.sin(t*.43),Y=130+50*Math.sin(t*.37);
+    demoX.drawImage(demoImg,X,Y,w,hh,0,0,960,720);
+  }
+  return demoC;
+}
+const srcSize=s=>[s.videoWidth||s.width,s.videoHeight||s.height];
+function cropFor(s,aspect){const [w,h]=srcSize(s);let cw=w,ch=w/aspect;if(ch>h){ch=h;cw=h*aspect;}return [(w-cw)/2,(h-ch)/2,cw,ch,w,h];}
+const mirrored=s=>s===video&&cam.mirror;
+async function startCam(next){
+  if(!navigator.mediaDevices||!window.isSecureContext) throw new Error('The camera needs a secure page (https).');
+  let want={facingMode:'user'};
+  if(next&&cam.devices.length>1){cam.at=(cam.at+1)%cam.devices.length;want={deviceId:{exact:cam.devices[cam.at].deviceId}};}
+  if(cam.stream) cam.stream.getTracks().forEach(t=>t.stop());
+  cam.live=false;
+  const st=await navigator.mediaDevices.getUserMedia({audio:false,video:{...want,width:{ideal:1920},height:{ideal:1080}}});
+  cam.stream=st;video.srcObject=st;await video.play();
+  const tr=st.getVideoTracks()[0],set=tr.getSettings();
+  cam.mirror=set.facingMode!=='environment';
+  tr.onended=()=>{if(cam.stream===st){cam.live=false;labelCam();}};
+  cam.devices=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='videoinput');
+  cam.at=Math.max(0,cam.devices.findIndex(d=>d.deviceId===set.deviceId));
+  cam.live=true;labelCam();
+}
+function labelCam(){$('cam').textContent=cam.live?'Switch camera':'Start camera';$('cam').hidden=cam.live&&cam.devices.length<2;}
+
+/* ---------- GPU ---------- */
+const cv=$('gl'),gl=cv.getContext('webgl2',{antialias:true,alpha:false,powerPreference:'high-performance'});
+const VS=`#version 300 es
+layout(location=0) in vec4 aMove;   // from cell, to cell
+layout(location=1) in vec3 aTime;   // start, duration, flight size
+uniform float uT,uGap,uCurve,uSpin,uFlip,uGrow,uUnder; uniform vec2 uGrid,uCell;
+out vec2 vUv; out vec2 vIn; out float vShade; out float vLift;
+void main(){
+  vec2 q=vec2(gl_VertexID&1,(gl_VertexID>>1)&1);
+  float p=clamp((uT-aTime.x)/aTime.y,0.,1.), e=p<.5?4.*p*p*p:1.-pow(-2.*p+2.,3.)/2.;
+  float lift=(p>0.&&p<1.)?sin(p*3.14159265)*aTime.z:0.;
+  if(uUnder>.5){p=0.;e=0.;lift=0.;}
+  vec2 d=aMove.zw-aMove.xy, c=p>=1.?aMove.zw:aMove.xy+d*e;
+  c+=vec2(-d.y,d.x)*lift*uCurve;
+  vec2 k=(q-.5)*(1.-uGap)*(1.+lift*uGrow);
+  float big=(lift>0.&&aTime.z>.5)?1.:0., a=e*6.2831853*uSpin*big, f=cos(e*6.2831853*uFlip*big);
+  k.x*=f; vShade=mix(1.,.55+.45*abs(f),big);
+  if(big>0.){k*=uCell;k=mat2(cos(a),sin(a),-sin(a),cos(a))*k;k/=uCell;}
+  vec2 px=(c+.5+k)/uGrid;
+  gl_Position=vec4(px.x*2.-1.,1.-px.y*2.,.9-lift*.8+uUnder*.05,1.);
+  if(uUnder>.5&&aTime.z>.9)gl_Position=vec4(2.,2.,2.,1.);
+  vec2 home=vec2(gl_InstanceID%int(uGrid.x),gl_InstanceID/int(uGrid.x));
+  vUv=(home+.5+(q-.5)*(1.-uGap))/uGrid; vIn=q; vLift=lift;
+}`;
+const FS=`#version 300 es
+precision highp float; in vec2 vUv; in vec2 vIn; in float vShade; in float vLift; out vec4 o;
+uniform sampler2D uTex; uniform vec4 uCrop; uniform float uMirror,uBevel;
+void main(){
+  vec2 u=vUv; if(uMirror>.5)u.x=1.-u.x;
+  vec3 c=texture(uTex,uCrop.xy+u*uCrop.zw).rgb;
+  float edge=min(min(vIn.x,1.-vIn.x),min(vIn.y,1.-vIn.y));
+  c*=1.-uBevel*.22*(1.-smoothstep(0.,.09,edge));
+  o=vec4(c*vShade*(1.+vLift*.12),1.);
+}`;
+function program(){
+  const p=gl.createProgram();
+  [[gl.VERTEX_SHADER,VS],[gl.FRAGMENT_SHADER,FS]].forEach(([k,s])=>{const sh=gl.createShader(k);gl.shaderSource(sh,s);gl.compileShader(sh);if(!gl.getShaderParameter(sh,gl.COMPILE_STATUS))throw new Error(gl.getShaderInfoLog(sh));gl.attachShader(p,sh);});
+  gl.linkProgram(p);if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw new Error(gl.getProgramInfoLog(p));return p;
+}
+let U={},buf;
+function initGL(){
+  const p=program();gl.useProgram(p);
+  ['uT','uGap','uCurve','uSpin','uFlip','uGrow','uGrid','uCell','uUnder','uTex','uCrop','uMirror','uBevel'].forEach(n=>U[n]=gl.getUniformLocation(p,n));
+  buf=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buf);
+  gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,4,gl.FLOAT,false,28,0);gl.vertexAttribDivisor(0,1);
+  gl.enableVertexAttribArray(1);gl.vertexAttribPointer(1,3,gl.FLOAT,false,28,16);gl.vertexAttribDivisor(1,1);
+  gl.bindTexture(gl.TEXTURE_2D,gl.createTexture());
+  for(const [k,v] of [[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE],[gl.TEXTURE_MIN_FILTER,gl.LINEAR],[gl.TEXTURE_MAG_FILTER,gl.LINEAR]])gl.texParameteri(gl.TEXTURE_2D,k,v);
+  gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.clearColor(.055,.051,.047,1);
+}
+function resize(){const d=Math.min(coarse?1.5:2,devicePixelRatio||1);cv.width=Math.round(innerWidth*d);cv.height=Math.round(innerHeight*d);}
+
+/* ---------- the grid ---------- */
+const G={cols:1,rows:1,n:1,data:new Float32Array(7),cell:new Int32Array(1),dirty:true,end:0};   // cell[tile] = where it sits
+let T=0,gap=0,gapTo=0,style={curve:0,spin:0,flip:0,grow:0},speed=1,skip=false;
+function setGrid(cols,rows){
+  G.cols=cols;G.rows=rows;G.n=cols*rows;G.data=new Float32Array(G.n*7);G.cell=Int32Array.from({length:G.n},(_,i)=>i);
+  settle();
+}
+function settle(){for(let i=0,o=0;i<G.n;i++,o+=7){const c=G.cell[i],x=c%G.cols,y=(c/G.cols)|0;G.data.set([x,y,x,y,-9,1,0],o);}G.end=0;G.dirty=true;}
+function baseGrid(level){
+  const s=ROWS[level],a=cv.width/cv.height;
+  return a>=1?[Math.max(1,Math.round(s*a)),s]:[s,Math.max(1,Math.round(s/a))];
+}
+// cut every square into f x f smaller ones. Nothing moves on screen: each child starts exactly where it was.
+function split(f){
+  const oc=G.cols,or=G.rows,old=G.cell,cols=oc*f,rows=or*f,cell=new Int32Array(cols*rows);
+  for(let t=0;t<old.length;t++){const tx=t%oc,ty=(t/oc)|0,cx=old[t]%oc,cy=(old[t]/oc)|0;
+    for(let j=0;j<f;j++)for(let i=0;i<f;i++)cell[(ty*f+j)*cols+tx*f+i]=(cy*f+j)*cols+cx*f+i;}
+  G.cols=cols;G.rows=rows;G.n=cols*rows;G.cell=cell;G.data=new Float32Array(G.n*7);settle();
+}
+function posNow(o,out){
+  const d=G.data,p=Math.min(1,Math.max(0,(T-d[o+4])/d[o+5]));
+  if(p>=1){out[0]=d[o+2];out[1]=d[o+3];return;}
+  const e=p<.5?4*p*p*p:1-Math.pow(-2*p+2,3)/2,l=Math.sin(p*Math.PI)*d[o+6]*style.curve,dx=d[o+2]-d[o],dy=d[o+3]-d[o+1];
+  out[0]=d[o]+dx*e-dy*l;out[1]=d[o+1]+dy*e+dx*l;
+}
+// send squares to new cells. order(tile,cell) in 0..1 sets who leaves first.
+function fly(dest,{dur=1.5,spread=1.3,size=1,order=null,look=null}={}){
+  const d=G.data,p=[0,0];let moved=0;const pos=look?new Float32Array(G.n*2):null;
+  if(pos)for(let i=0;i<G.n;i++){posNow(i*7,p);pos[i*2]=p[0];pos[i*2+1]=p[1];}
+  if(look)style=look;
+  for(let i=0,o=0;i<G.n;i++,o+=7){
+    const c=dest[i],x=c%G.cols,y=(c/G.cols)|0;
+    if(!look&&c===G.cell[i])continue;
+    if(pos){p[0]=pos[i*2];p[1]=pos[i*2+1];}else posNow(o,p);
+    G.cell[i]=c;
+    if(p[0]===x&&p[1]===y){d[o]=d[o+2]=x;d[o+1]=d[o+3]=y;d[o+4]=-9;d[o+5]=1;d[o+6]=0;continue;}
+    const t0=T+(order?order(i,c):Math.random())*spread+Math.random()*.12;
+    d[o]=p[0];d[o+1]=p[1];d[o+2]=x;d[o+3]=y;d[o+4]=t0;d[o+5]=dur;d[o+6]=size;
+    if(t0+dur>G.end)G.end=t0+dur;moved++;
+  }
+  G.dirty=true;return moved;
+}
+const LOOKS=calm?[{curve:0,spin:0,flip:0,grow:0}]:[
+  {curve:.22,spin:0,flip:0,grow:.5},{curve:-.5,spin:0,flip:0,grow:.35},{curve:.1,spin:0,flip:1,grow:.6},
+  {curve:-.2,spin:1,flip:0,grow:.4},{curve:.75,spin:0,flip:0,grow:.2}];
+const cx=c=>(c%G.cols+.5)/G.cols, cy=c=>(((c/G.cols)|0)+.5)/G.rows;
+const ORDERS=[
+  (L)=>(t,c)=>L[c],                                                     // dark parts first, like a print developing
+  ()=>(t,c)=>Math.min(1,Math.hypot(cx(c)-.5,cy(c)-.5)*1.42),            // from the middle out
+  ()=>(t,c)=>cx(t),                                                     // a sweep across the camera frame
+  ()=>(t,c)=>(cx(t)+1-cy(t))/2,
+  ()=>(t,c)=>((Math.atan2(cy(t)-.5,cx(t)-.5)/6.2832+.5)),               // around like a clock hand
+  (L)=>(t,c)=>1-L[c]];
+
+/* ---------- matching ---------- */
+const grab=canvas(1,1),gx=grab.getContext('2d',{willReadFrequently:true});
+async function solve(target,{fresh=false,iters=80,minGain=0}={}){
+  const {cols,rows}=G,k=Math.max(2,Math.min(24,Math.ceil(192/Math.min(cols,rows)))),W=cols*k,H=rows*k,s=source(),c=cropFor(s,cv.width/cv.height);
+  if(grab.width!==W||grab.height!==H){grab.width=W;grab.height=H;}
+  gx.setTransform(mirrored(s)?-1:1,0,0,1,mirrored(s)?W:0,0);gx.drawImage(s,c[0],c[1],c[2],c[3],0,0,W,H);
+  const cam=gx.getImageData(0,0,W,H).data,key=W+'x'+H;
+  if(target.key!==key){target.key=key;target.px=layTarget(target.t,W,H).getContext('2d').getImageData(0,0,W,H).data;}
+  let assign=null;if(!fresh){assign=new Int32Array(G.n);for(let i=0;i<G.n;i++)assign[G.cell[i]]=i;}
+  const id=++jobId;
+  const r=await new Promise(ok=>{jobs.set(id,ok);worker.postMessage({id,cols,rows,k,cam,tgt:target.px,assign,iters,minGain},[cam.buffer]);});
+  const dest=new Int32Array(G.n);for(let c2=0;c2<G.n;c2++)dest[r.A[c2]]=c2;
+  solveMs=r.ms;return {dest,L:r.L};
+}
+
+/* ---------- the show ---------- */
+let waiters=[],solveMs=0;
+const wait=s=>new Promise(ok=>waiters.push({at:T+s,ok}));
+const landed=()=>new Promise(ok=>waiters.push({land:true,ok}));
+const pickOne=a=>a[(Math.random()*a.length)|0];
+// how the number of squares changes, round by round. Each list is a path through ROWS.
+const PATHS=[[0,1,2,3,4,5],[1,3,5],[5],[0,2,4],[2,3,4,5],[4]];
+let round=0,manual=null,word='';
+const deck=[];
+function nextTarget(){
+  if(!deck.length){deck.push(...TARGETS.filter(t=>t.text||t.img));if(word)deck.splice(2,0,{label:'Your word',text:()=>[word]});}
+  return deck.shift();
+}
+function caption(title,count){
+  $('cap').classList.toggle('on',!!title);
+  if(title)$('capTitle').textContent=title;
+  if(title)$('capCount').textContent=count?count.toLocaleString()+' squares, all from '+(cam.live?'your camera':'one portrait'):'';
+}
+async function show(){
+  for(;;){
+    // 1. the plain camera frame
+    gapTo=0;skip=false;
+    await wait(1);caption(cam.live?'You, right now':'Mona Lisa, standing in for you');
+    await wait(round?4:2);
+    // 2. choose the picture and the path, then cut the frame
+    const t=nextTarget(),target={t},path=manual!==null?[manual]:[...new Set(PATHS[round%PATHS.length].map(l=>Math.min(l,maxLevel)))];
+    round++;skip=false;T=0;waiters=[];caption('');
+    setGrid(...baseGrid(path[0]));gapTo=1;
+    await wait(1);
+    // 3. few squares, then more and more
+    for(let i=0;i<path.length&&!skip;i++){
+      const last=i===path.length-1;
+      if(i)split(ROWS[path[i]]/ROWS[path[i-1]]);
+      const {dest,L}=await solve(target,{fresh:!i,iters:i?140:200});
+      if(skip)break;
+      fly(dest,{look:i?{...pickOne(LOOKS),spin:0}:pickOne(LOOKS),order:pickOne(ORDERS)(L),dur:i?1.3:1.7,spread:i?.9:1.5,size:i?.6:1});
+      caption(t.label,G.n);
+      await landed();
+      // 4. stay live: as you move, squares that no longer fit slide to a better cell
+      const fine=G.n>30000,until=T+(last?9:path[i]<2?1.4:1.8);
+      while(T<until&&!skip){
+        const r=await solve(target,{iters:90,minGain:fine?120:180});
+        if(skip)break;
+        fly(r.dest,{dur:fine?.35:.55,spread:fine?.05:.2,size:.12});
+        await landed();await wait(fine?.05:.15);
+      }
+    }
+    // 5. home again
+    skip=false;caption('');
+    const home=Int32Array.from({length:G.n},(_,i)=>i),L=new Float32Array(G.n).map(()=>Math.random());
+    fly(home,{look:pickOne(LOOKS),order:pickOne(ORDERS)(L),dur:1.6,spread:1.2});
+    await landed();
+  }
+}
+
+/* ---------- frame loop ---------- */
+let last=0,slow=0,frames=0;
+function frame(now){
+  requestAnimationFrame(frame);
+  const raw=(now-last)/1000;last=now;const dt=Math.min(.05,raw)*speed;T+=dt;
+  // if the machine cannot keep up at the highest count, cap it from the next round on
+  if(raw<.5&&G.n>30000){frames++;if(raw>.034)slow++;if(frames>240){if(slow>frames*.6&&maxLevel>3)maxLevel--;frames=slow=0;}}
+  gap+=(gapTo-gap)*Math.min(1,dt*4);if(Math.abs(gapTo-gap)<.004)gap=gapTo;
+  if(waiters.length){const w=waiters;waiters=[];for(const q of w)(skip||(q.land?T>=G.end:T>=q.at))?q.ok():waiters.push(q);}
+  const s=source(),[w,h]=srcSize(s);
+  if(w&&h)gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,s);
+  if(G.dirty){gl.bufferData(gl.ARRAY_BUFFER,G.data,gl.DYNAMIC_DRAW);G.dirty=false;}
+  const c=cropFor(s,cv.width/cv.height),px=cv.width/G.cols,g=gap*Math.min(1,Math.max(0,(px-6)/14));
+  gl.viewport(0,0,cv.width,cv.height);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+  gl.uniform1f(U.uT,T);gl.uniform1f(U.uGap,g*.045);gl.uniform1f(U.uBevel,g);
+  gl.uniform1f(U.uCurve,style.curve);gl.uniform1f(U.uSpin,style.spin);gl.uniform1f(U.uFlip,style.flip);gl.uniform1f(U.uGrow,style.grow);
+  gl.uniform2f(U.uGrid,G.cols,G.rows);gl.uniform2f(U.uCell,cv.width/G.cols,cv.height/G.rows);
+  gl.uniform4f(U.uCrop,c[0]/c[4],c[1]/c[5],c[2]/c[4],c[3]/c[5]);gl.uniform1f(U.uMirror,mirrored(s)?1:0);
+  // while a picture sharpens, a copy of each square holds its old cell until every replacement has landed, so no holes open up
+  if(T<G.end){gl.uniform1f(U.uUnder,1);gl.drawArraysInstanced(gl.TRIANGLE_STRIP,0,4,G.n);}
+  gl.uniform1f(U.uUnder,0);gl.drawArraysInstanced(gl.TRIANGLE_STRIP,0,4,G.n);
+}
+
+/* ---------- controls ---------- */
+let idleT=0;
+function wake(){if(!$('start').classList.contains('gone'))return;document.body.classList.remove('idle');clearTimeout(idleT);idleT=setTimeout(rest,3500);}
+function rest(){if($('bar').contains(document.activeElement)&&/^(SELECT|INPUT)$/.test(document.activeElement.tagName)){idleT=setTimeout(rest,3500);if(Date.now()-lastTouch<20000)return;document.activeElement.blur();}document.body.classList.add('idle');}
+let lastTouch=0;['pointermove','pointerdown','keydown'].forEach(n=>addEventListener(n,()=>{lastTouch=Date.now();wake();}));
+let lock=null;async function keepAwake(){try{if('wakeLock' in navigator&&document.visibilityState==='visible')lock=await navigator.wakeLock.request('screen');}catch(e){}}
+document.addEventListener('visibilitychange',()=>{if($('start').classList.contains('gone'))keepAwake();if(document.visibilityState==='visible'&&cam.live)video.play().catch(()=>{});});
+function enter(){$('start').classList.add('gone');$('start').inert=true;keepAwake();wake();skip=true;}
+async function tryCam(next){
+  $('msg').textContent='Waiting for the camera...';
+  try{await startCam(next);round=0;enter();}
+  catch(e){labelCam();const why={NotAllowedError:'The camera is blocked. Allow it in the browser settings for this page, then try again.',NotFoundError:'No camera was found. You can still watch the demo.',NotReadableError:'Another app is using the camera. Close it, then try again.'}[e.name]||e.message;
+    $('msg').textContent=why;$('start').classList.remove('gone');$('start').inert=false;document.body.classList.add('idle');}
+}
+function fullscreen(){const r=document.documentElement;if(document.fullscreenElement||document.webkitFullscreenElement)(document.exitFullscreen||document.webkitExitFullscreen).call(document);else{const f=r.requestFullscreen||r.webkitRequestFullscreen;if(f){const p=f.call(r);p&&p.catch&&p.catch(()=>{});}}}
+if(!document.documentElement.requestFullscreen&&!document.documentElement.webkitRequestFullscreen)$('full').hidden=true;
+function setLevel(v){manual=v==='auto'?null:Math.min(+v,ROWS.length-1);skip=true;}
+$('go').onclick=()=>tryCam(false);$('demo').onclick=enter;$('cam').onclick=()=>tryCam(cam.live);
+$('next').onclick=()=>{skip=true;};$('full').onclick=fullscreen;
+$('level').onchange=e=>setLevel(e.target.value);$('speed').onchange=e=>speed=+e.target.value;
+function setWord(w){word=w.trim();try{localStorage.setItem('photo-sort-word',word);}catch(e){}if(word){deck.unshift({label:'Your word',text:()=>[word]});}}
+$('word').onchange=e=>{setWord(e.target.value);if(word)skip=true;e.target.blur();};
+addEventListener('keydown',e=>{
+  if(/^(INPUT|SELECT|BUTTON|A)$/.test(e.target.tagName)||e.metaKey||e.ctrlKey||!$('start').classList.contains('gone'))return;
+  const lv=$('level');
+  if(e.key===' '||e.key==='ArrowRight'){e.preventDefault();skip=true;}
+  else if(e.key==='f'||e.key==='F')fullscreen();
+  else if(e.key==='ArrowUp'||e.key==='ArrowDown'){e.preventDefault();lv.selectedIndex=Math.max(0,Math.min(lv.options.length-1,lv.selectedIndex+(e.key==='ArrowUp'?1:-1)));setLevel(lv.value);}
+});
+let rz=0;addEventListener('resize',()=>{clearTimeout(rz);rz=setTimeout(()=>{resize();skip=true;},150);});
+cv.addEventListener('webglcontextlost',e=>{e.preventDefault();setTimeout(()=>location.reload(),1500);});
+
+(async()=>{
+  if(!gl){$('msg').textContent='This browser cannot run the live version. Try the selfie version.';$('go').onclick=()=>location.href='index.html';$('go').textContent='Selfie version';$('demo').hidden=true;return;}
+  resize();initGL();
+  try{word=localStorage.getItem('photo-sort-word')||'';}catch(e){}
+  if(qp.get('word'))word=qp.get('word').slice(0,12);$('word').value=word;
+  if(qp.has('level')){$('level').value=qp.get('level');if($('level').value===qp.get('level'))manual=qp.get('level')==='auto'?null:+qp.get('level');else $('level').value='auto';}
+  // a picture that fails to load is skipped; it never stops the show
+  await Promise.all([loadImage('targets/demo-selfie.jpg').then(i=>demoImg=i).catch(()=>{}),...TARGETS.filter(t=>t.src).map(t=>loadImage(t.src).then(i=>t.img=i).catch(()=>{}))]);
+  requestAnimationFrame(n=>{last=n;frame(n);});show();
+  if(qp.has('auto'))tryCam(false);        // ?auto starts the camera by itself (once this site has permission)
+  if(qp.has('demo'))enter();
+})();
+</script>
+</body>
+</html>
