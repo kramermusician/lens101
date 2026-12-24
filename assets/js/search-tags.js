@@ -189,6 +189,10 @@ window.LENS_TAGS = {
     "mic", "languages", "multilingual", "poetry", "spoken word", "rap", "lyrics", "letters", "explode", "video",
     "record", "art installation", "touchdesigner", "ai", "computer vision"
   ],
+  "gallery/predictions-2027/": [
+    "predictions", "prediction", "2027", "future", "forecast", "ai", "artificial intelligence", "college", "teaching",
+    "music", "udio", "suno", "copyright", "widget", "iphone", "apple", "slideshow", "slides", "presentation"
+  ],
   "gallery/ant-colony.html": [
     "ant colony", "ant", "ants", "ant farm", "insects", "bugs", "nature", "animals", "biology", "science", "nest", "queen",
     "simulation", "sandbox", "game", "3d", "three.js", "physics", "stack", "banana", "can", "weather", "rain", "snow",
